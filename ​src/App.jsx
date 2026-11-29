@@ -1,300 +1,308 @@
-import { useCallback, useEffect, useState } from 'react'
-import { HashRouter, Routes, Route, NavLink, useLocation } from 'react-router-dom'
-import { LayoutDashboard, Bike, UtensilsCrossed, Radio, Users, ShieldCheck, LogOut, RefreshCw } from 'lucide-react'
-import AdminPage from './pages/AdminPage'
-import CourierPage from './pages/CourierPage'
-import TeamLogin from './components/TeamLogin'
-import { team } from './lib/team'
-import { auth } from './lib/auth'
-import { setActiveGroupId } from './hooks/useDelivery'
+import { useEffect, useState } from 'react'
+import {
+  LayoutDashboard,
+  Bike,
+  UtensilsCrossed,
+  Plus,
+  CheckCircle2,
+  Clock,
+  Truck,
+  Phone,
+  MapPin,
+} from 'lucide-react'
 
-// Arabic / RTL must be set before any platform surface mounts (sign-in screen included).
-if (typeof document !== 'undefined') {
-  document.documentElement.lang = 'ar'
-  document.documentElement.dir = 'rtl'
-}
-
-const TABS = [
-  { to: '/', label: 'لوحة الإدارة', short: 'الإدارة', icon: LayoutDashboard },
-  { to: '/courier', label: 'شاشة المندوب', short: 'المندوب', icon: Bike },
+const INITIAL_ORDERS = [
+  {
+    id: 'ORD-101',
+    customer: 'عميل حي الورود',
+    phone: '0500000001',
+    area: 'حي الورود • تبوك',
+    items: '2 مندي لحم، 1 مقلوبة دجاج',
+    total: '185 ر.س',
+    courier: 'خالد',
+    status: 'قيد التحضير',
+  },
+  {
+    id: 'ORD-102',
+    customer: 'عميل حي السليمانية',
+    phone: '0500000002',
+    area: 'حي السليمانية • تبوك',
+    items: '1 مفطح فخامة، 3 مشروبات',
+    total: '420 ر.س',
+    courier: 'سعيد',
+    status: 'خرج للتوصيل',
+  },
+  {
+    id: 'ORD-103',
+    customer: 'عميل حي الأخضر',
+    phone: '0500000003',
+    area: 'حي الأخضر • تبوك',
+    items: '3 بوفيه فردي، 2 سلطة',
+    total: '140 ر.س',
+    courier: 'خالد',
+    status: 'تم التسليم',
+  },
 ]
 
-// Roles the owner hands out from the roster screen.
-const ROLES = [
-  { name: 'dispatcher', label: 'مشرف طلبات', admin: true },
-  { name: 'courier', label: 'مندوب', powers: ['read', 'write'] },
-]
-
-function Brand({ block = false }) {
-  return (
-    <div className={`flex items-center gap-3 ${block ? 'justify-center mb-4' : ''}`}>
-      <span
-        className="w-11 h-11 rounded-2xl grid place-items-center shrink-0"
-        style={{
-          backgroundImage: 'linear-gradient(155deg,#e8ca62,#d4af37 55%,#a8862a)',
-          boxShadow: '0 10px 26px -14px rgba(212,175,55,0.85)',
-        }}
-      >
-        <UtensilsCrossed size={20} className="text-[#17140a]" strokeWidth={2.3} />
-      </span>
-      <div className="min-w-0 text-right">
-        <div className="font-display text-lg font-bold text-[#f4f1e8] leading-tight">سِراج</div>
-        <div className="text-[10px] text-[#d4af37]/75 tracking-wide">بيت الفخامة • تبوك</div>
-      </div>
-    </div>
-  )
-}
-
-function NavItems() {
-  return (
-    <nav className="flex flex-col gap-1.5">
-      {TABS.map((t) => (
-        <NavLink
-          key={t.to}
-          to={t.to}
-          end={t.to === '/'}
-          className={({ isActive }) =>
-            `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
-              isActive
-                ? 'bg-[#d4af37]/12 text-[#e6cd7a] border border-[#d4af37]/30'
-                : 'text-[#ece9e2]/60 border border-transparent hover:bg-white/5 hover:text-[#ece9e2]'
-            }`
-          }
-        >
-          <t.icon size={17} strokeWidth={2.1} />
-          {t.label}
-        </NavLink>
-      ))}
-    </nav>
-  )
-}
-
-function MobileNav({ canManage }) {
-  const { pathname } = useLocation()
-  return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-white/8 bg-[#0b0b0e]/95 backdrop-blur-lg pb-[env(safe-area-inset-bottom,0px)]">
-      <div className="flex items-stretch">
-        {TABS.map((t) => {
-          const active = t.to === '/' ? pathname === '/' : pathname.startsWith(t.to)
-          return (
-            <NavLink
-              key={t.to}
-              to={t.to}
-              end={t.to === '/'}
-              className="flex-1 flex flex-col items-center justify-center gap-1 py-2.5 min-h-[56px] active:bg-white/5"
-            >
-              <t.icon size={20} strokeWidth={active ? 2.4 : 1.9} style={{ color: active ? '#d4af37' : 'rgba(236,233,226,0.5)' }} />
-              <span
-                className="text-[10.5px] font-semibold"
-                style={{ color: active ? '#e6cd7a' : 'rgba(236,233,226,0.5)' }}
-              >
-                {t.short}
-              </span>
-            </NavLink>
-          )
-        })}
-        {canManage ? (
-          <button
-            onClick={() => team.openAdmin({ roles: ROLES })}
-            className="flex-1 flex flex-col items-center justify-center gap-1 py-2.5 min-h-[56px] active:bg-white/5"
-          >
-            <Users size={20} strokeWidth={1.9} style={{ color: 'rgba(236,233,226,0.5)' }} />
-            <span className="text-[10.5px] font-semibold" style={{ color: 'rgba(236,233,226,0.5)' }}>
-              الفريق
-            </span>
-          </button>
-        ) : null}
-      </div>
-    </nav>
-  )
-}
-
-function Shell({ canManage, onSignOut }) {
-  return (
-    <div className="h-full flex atmosphere" style={{ backgroundColor: '#0c0c0f' }}>
-      <aside className="hidden md:flex w-64 shrink-0 flex-col border-l border-white/8 bg-[#0a0a0d]/85 backdrop-blur-xl">
-        <div className="px-5 pt-6 pb-5 border-b border-white/6">
-          <Brand />
-        </div>
-        <div className="p-3 flex-1">
-          <NavItems />
-          {canManage ? (
-            <button
-              onClick={() => team.openAdmin({ roles: ROLES })}
-              className="mt-4 w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-[#ece9e2]/60 border border-white/8 hover:bg-white/5 hover:text-[#ece9e2] transition"
-            >
-              <Users size={17} strokeWidth={2.1} />
-              إدارة الفريق
-            </button>
-          ) : null}
-        </div>
-        <div className="px-5 py-4 border-t border-white/6">
-          <div className="flex items-center gap-2 text-[11px] text-[#4ade80]">
-            <Radio size={13} className="animate-pulse" />
-            مزامنة لحظية مُتصلة
-          </div>
-          <p className="text-[10px] text-[#ece9e2]/35 mt-1 leading-relaxed">
-            لوحة الإدارة وشاشة المندوب على نفس مصدر البيانات، ولا يراها إلا فريقك.
-          </p>
-          <button
-            onClick={onSignOut}
-            className="mt-3 flex items-center gap-2 text-[11px] text-[#ece9e2]/45 hover:text-[#ff9b9b] transition"
-          >
-            <LogOut size={13} />
-            تسجيل الخروج
-          </button>
-        </div>
-      </aside>
-
-      <div className="flex-1 min-w-0 h-full overflow-hidden">
-        <Routes>
-          <Route path="/" element={<AdminPage />} />
-          <Route path="/courier" element={<CourierPage />} />
-          <Route path="*" element={<AdminPage />} />
-        </Routes>
-      </div>
-
-      <MobileNav canManage={canManage} />
-    </div>
-  )
-}
-
-function CenterCard({ icon: Icon = ShieldCheck, title, message, children }) {
-  return (
-    <div className="h-full grid place-items-center px-6" style={{ backgroundColor: '#0c0c0f' }}>
-      <div className="card p-6 max-w-sm w-full text-center">
-        <Icon size={26} className="text-[#d4af37] mx-auto mb-3" />
-        <h2 className="font-display text-lg font-bold text-[#f4f1e8] mb-1.5">{title}</h2>
-        <p className="text-xs text-[#ece9e2]/50 leading-relaxed mb-4">{message}</p>
-        {children}
-      </div>
-    </div>
-  )
-}
+const STATUSES = ['قيد التحضير', 'خرج للتوصيل', 'تم التسليم']
 
 export default function App() {
-  // 'out' | 'checking' | 'in' | 'denied' | 'error'
-  const [status, setStatus] = useState('checking')
-  const [gid, setGid] = useState(null)
-  const [canManage, setCanManage] = useState(false)
-
-  const resolve = useCallback(async () => {
-    if (!auth.isAuthenticated()) {
-      setActiveGroupId(null)
-      setGid(null)
-      setCanManage(false)
-      setStatus('out')
-      return
-    }
-    setStatus('checking')
-    let member = null
-    try {
-      member = await team.currentMember()
-    } catch (e) {
-      member = null
-    }
-    const owner = auth.isAppOwner()
-    if (!member && !owner) {
-      // A signed-in Whacka account that is neither the app owner nor a staff seat.
-      setStatus('denied')
-      return
-    }
-    try {
-      const id = await team.groupId()
-      setActiveGroupId(id)
-      setGid(id)
-      setStatus('in')
-      try {
-        setCanManage((await team.canManage()) === true)
-      } catch (e) {
-        setCanManage(owner)
-      }
-    } catch (e) {
-      setStatus('error')
-    }
-  }, [])
+  const [tab, setTab] = useState('admin')
+  const [orders, setOrders] = useState(INITIAL_ORDERS)
+  const [customer, setCustomer] = useState('')
+  const [area, setArea] = useState('حي الورود • تبوك')
+  const [items, setItems] = useState('')
+  const [total, setTotal] = useState('')
+  const [courier, setCourier] = useState('خالد')
 
   useEffect(() => {
-    // onAuthChange fires immediately with the current session, then on every change.
-    return auth.onAuthChange(() => {
-      resolve()
-    })
-  }, [resolve])
-
-  const signOut = useCallback(async () => {
-    try {
-      team.logout()
-    } catch (e) {
-      /* ignore */
-    }
-    setStatus('out')
+    document.documentElement.lang = 'ar'
+    document.documentElement.dir = 'rtl'
   }, [])
 
-  if (status === 'out' || status === 'denied') {
-    return (
-      <div style={{ backgroundColor: '#0c0c0f' }} className="h-full relative">
-        <TeamLogin
-          fullScreen
-          appName="سِراج — بيت الفخامة"
-          bgClassName="bg-[#0c0c0f]"
-          brand={
-            <div>
-              <Brand block />
-              {status === 'denied' ? (
-                <div className="max-w-sm mx-auto mb-3 rounded-xl px-3 py-2 text-[11px] leading-relaxed text-[#ffb547] bg-[#f59e0b]/10 border border-[#f59e0b]/30">
-                  الحساب المسجّل حالياً ليس عضواً في فريق التطبيق. سجّل الخروج ثم ادخل باسم المستخدم وكلمة المرور
-                  التي سلّمها لك صاحب المطعم.
-                </div>
-              ) : null}
-            </div>
-          }
-          onSignedIn={() => resolve()}
-        />
-        {status === 'denied' ? (
-          <button
-            onClick={signOut}
-            className="absolute top-4 left-4 btn btn-ghost !text-[11px]"
-            style={{ top: 'calc(env(safe-area-inset-top, 0px) + 12px)' }}
-          >
-            <LogOut size={13} />
-            تسجيل الخروج
-          </button>
-        ) : null}
-      </div>
-    )
+  const addOrder = (e) => {
+    e.preventDefault()
+    if (!customer.trim() || !items.trim()) return
+    const next = {
+      id: `ORD-${100 + orders.length + 1}`,
+      customer: customer.trim(),
+      phone: '0550000000',
+      area: area.trim() || 'تبوك',
+      items: items.trim(),
+      total: total.trim() ? `${total.trim()} ر.س` : '95 ر.س',
+      courier,
+      status: 'قيد التحضير',
+    }
+    setOrders([next, ...orders])
+    setCustomer('')
+    setItems('')
+    setTotal('')
   }
 
-  if (status === 'error') {
-    return (
-      <CenterCard
-        title="تعذّر فتح مساحة العمل"
-        message="تحقّق من اتصالك بالإنترنت ثم أعد المحاولة. إن استمرت المشكلة فاطلب من صاحب المطعم التأكد من عضويتك في فريق التطبيق."
-      >
-        <button onClick={resolve} className="btn btn-gold w-full">
-          <RefreshCw size={15} />
-          إعادة المحاولة
-        </button>
-        <button onClick={signOut} className="btn btn-ghost w-full mt-2">
-          تسجيل الخروج
-        </button>
-      </CenterCard>
-    )
+  const updateStatus = (id, status) => {
+    setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, status } : o)))
   }
 
-  if (status !== 'in' || !gid) {
-    return (
-      <div className="h-full grid place-items-center" style={{ backgroundColor: '#0c0c0f' }}>
-        <div className="text-center">
-          <Brand block />
-          <div className="text-[11px] text-[#ece9e2]/45">جارٍ تجهيز مساحة العمل…</div>
-        </div>
-      </div>
-    )
-  }
+  const activeCount = orders.filter((o) => o.status !== 'تم التسليم').length
+  const deliveredCount = orders.filter((o) => o.status === 'تم التسليم').length
 
   return (
-    <HashRouter>
-      <Shell canManage={canManage} onSignOut={signOut} />
-    </HashRouter>
+    <div dir="rtl" className="min-h-dvh bg-[#0c0c0f] text-[#f4f1e8] pb-20 md:pb-8">
+      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#0b0b0e]/95 backdrop-blur px-4 py-3.5">
+        <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="w-10 h-10 rounded-xl bg-[#d4af37] text-[#17140a] grid place-items-center shrink-0">
+              <UtensilsCrossed size={20} />
+            </span>
+            <div>
+              <h1 className="text-base font-bold leading-tight">سِراج — بيت الفخامة</h1>
+              <p className="text-[11px] text-[#d4af37]/80">إدارة التوصيل • تبوك</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTab('admin')}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition ${
+                tab === 'admin'
+                  ? 'bg-[#d4af37]/15 text-[#e6cd7a] border-[#d4af37]/40'
+                  : 'bg-white/5 text-white/65 border-white/10'
+              }`}
+            >
+              <LayoutDashboard size={15} />
+              لوحة الإدارة
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('courier')}
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition ${
+                tab === 'courier'
+                  ? 'bg-[#d4af37]/15 text-[#e6cd7a] border-[#d4af37]/40'
+                  : 'bg-white/5 text-white/65 border-white/10'
+              }`}
+            >
+              <Bike size={15} />
+              شاشة المندوب
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="max-w-5xl mx-auto px-4 pt-5 space-y-5">
+        <div className="grid grid-cols-3 gap-3">
+          <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5">
+            <div className="text-[11px] text-white/55">إجمالي الطلبات</div>
+            <div className="text-xl font-bold mt-1 text-[#e6cd7a]">{orders.length}</div>
+          </div>
+          <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5">
+            <div className="text-[11px] text-white/55">قيد التنفيذ</div>
+            <div className="text-xl font-bold mt-1 text-amber-300">{activeCount}</div>
+          </div>
+          <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5">
+            <div className="text-[11px] text-white/55">تم التسليم</div>
+            <div className="text-xl font-bold mt-1 text-emerald-400">{deliveredCount}</div>
+          </div>
+        </div>
+
+        {tab === 'admin' ? (
+          <>
+            <form
+              onSubmit={addOrder}
+              className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-3"
+            >
+              <div className="text-sm font-bold text-[#e6cd7a]">إضافة طلب توصيل جديد</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  placeholder="اسم العميل أو الجهة"
+                  value={customer}
+                  onChange={(e) => setCustomer(e.target.value)}
+                  className="w-full rounded-xl bg-black/40 border border-white/10 px-3 py-2.5 text-sm outline-none focus:border-[#d4af37]"
+                />
+                <input
+                  type="text"
+                  placeholder="الحي / الموقع في تبوك"
+                  value={area}
+                  onChange={(e) => setArea(e.target.value)}
+                  className="w-full rounded-xl bg-black/40 border border-white/10 px-3 py-2.5 text-sm outline-none focus:border-[#d4af37]"
+                />
+                <input
+                  type="text"
+                  placeholder="تفاصيل الطلب (مثال: 2 مندي لحم)"
+                  value={items}
+                  onChange={(e) => setItems(e.target.value)}
+                  className="w-full rounded-xl bg-black/40 border border-white/10 px-3 py-2.5 text-sm outline-none focus:border-[#d4af37]"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    placeholder="المبلغ (ر.س)"
+                    value={total}
+                    onChange={(e) => setTotal(e.target.value)}
+                    className="w-full rounded-xl bg-black/40 border border-white/10 px-3 py-2.5 text-sm outline-none focus:border-[#d4af37]"
+                  />
+                  <select
+                    value={courier}
+                    onChange={(e) => setCourier(e.target.value)}
+                    className="w-full rounded-xl bg-black/40 border border-white/10 px-3 py-2.5 text-sm outline-none focus:border-[#d4af37]"
+                  >
+                    <option value="خالد">المندوب: خالد</option>
+                    <option value="سعيد">المندوب: سعيد</option>
+                  </select>
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#d4af37] text-[#17140a] font-bold text-sm px-5 py-2.5"
+              >
+                <Plus size={16} />
+                إضافة الطلب
+              </button>
+            </form>
+
+            <div className="space-y-3">
+              {orders.map((order) => (
+                <div
+                  key={order.id}
+                  className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 text-xs text-[#d4af37]">
+                      <span>{order.id}</span>
+                      <span>•</span>
+                      <span>المندوب: {order.courier}</span>
+                      <span>•</span>
+                      <span className="font-bold">{order.total}</span>
+                    </div>
+                    <div className="font-bold text-sm">{order.customer}</div>
+                    <div className="text-xs text-white/70">{order.items}</div>
+                    <div className="text-[11px] text-white/50 flex items-center gap-1">
+                      <MapPin size={12} />
+                      {order.area}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {STATUSES.map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => updateStatus(order.id, st)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                          order.status === st
+                            ? 'bg-[#d4af37] text-[#17140a] border-[#d4af37]'
+                            : 'bg-white/5 text-white/65 border-white/10'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="space-y-3">
+            {orders.map((order) => (
+              <div
+                key={order.id}
+                className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#e6cd7a]">
+                    {order.id} • {order.courier}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-white/10">
+                    {order.status === 'تم التسليم' ? (
+                      <CheckCircle2 size={13} className="text-emerald-400" />
+                    ) : order.status === 'خرج للتوصيل' ? (
+                      <Truck size={13} className="text-amber-300" />
+                    ) : (
+                      <Clock size={13} className="text-white/70" />
+                    )}
+                    {order.status}
+                  </span>
+                </div>
+
+                <div>
+                  <div className="font-bold text-sm">{order.customer}</div>
+                  <div className="text-xs text-white/75 mt-0.5">{order.items}</div>
+                  <div className="text-xs text-white/55 mt-1 flex items-center gap-3">
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin size={12} />
+                      {order.area}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Phone size={12} />
+                      {order.phone}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => updateStatus(order.id, 'خرج للتوصيل')}
+                    className="rounded-xl py-2.5 text-xs font-bold bg-amber-400/15 text-amber-200 border border-amber-400/30"
+                  >
+                    بدء التوصيل
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateStatus(order.id, 'تم التسليم')}
+                    className="rounded-xl py-2.5 text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/35"
+                  >
+                    تأكيد التسليم
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </main>
+    </div>
   )
 }
+ 
