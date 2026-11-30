@@ -20,9 +20,6 @@ import {
   Pencil,
   Volume2,
   Music,
-  KeyRound,
-  LogOut,
-  ShieldCheck,
 } from 'lucide-react'
 import {
   useCouriers,
@@ -47,7 +44,6 @@ import CourierEditor from '../components/CourierEditor'
 import ScreenSwitch from '../components/ScreenSwitch'
 
 const COURIER_KEY = 'siraj.courier'
-const COURIER_AUTH_KEY = 'siraj.courier.auth'
 const TEST_CUSTOMERS = ['فهد العنزي', 'نورة المطيري', 'سلطان الجهني', 'ريم العمري', 'تركي الشمري']
 const TEST_AREAS = ['حي الورود - تبوك', 'حي المروج - تبوك', 'حي النهضة - تبوك', 'حي الفيصلية - تبوك', 'حي العليا - تبوك']
 const TEST_ITEMS = [
@@ -58,25 +54,7 @@ const TEST_ITEMS = [
 ]
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]
-const latinDigits = (v) =>
-  String(v || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-
-function readAuthCourierId() {
-  try {
-    return localStorage.getItem(COURIER_AUTH_KEY) || ''
-  } catch {
-    return ''
-  }
-}
-
-function saveAuthCourierId(id) {
-  try {
-    if (id) localStorage.setItem(COURIER_AUTH_KEY, id)
-    else localStorage.removeItem(COURIER_AUTH_KEY)
-  } catch {
-    /* ignore */
-  }
-}
+const latinDigits = (v) => String(v || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
 
 export default function CourierPage() {
   const { data: couriers } = useCouriers()
@@ -85,20 +63,13 @@ export default function CourierPage() {
 
   const [bellOn, setBellOn] = useState(() => readBellPrefs().enabled)
   const [muted, setMuted] = useState(() => readBellPrefs().muted)
-
-  const [authedId, setAuthedId] = useState(() => readAuthCourierId())
-  const [loginUser, setLoginUser] = useState('')
-  const [loginPin, setLoginPin] = useState('')
-  const [loginError, setLoginError] = useState('')
-
   const [courierId, setCourierId] = useState(() => {
     try {
-      return readAuthCourierId() || localStorage.getItem(COURIER_KEY) || ''
+      return localStorage.getItem(COURIER_KEY) || ''
     } catch {
       return ''
     }
   })
-
   const [notice, setNotice] = useState(null)
   const [busyId, setBusyId] = useState(null)
   const [silenced, setSilenced] = useState(() => new Set())
@@ -107,13 +78,12 @@ export default function CourierPage() {
   const [resetting, setResetting] = useState(false)
 
   useEffect(() => {
-    if (authedId && couriers.length > 0) {
-      const matched = couriers.find((c) => c.id === authedId)
-      if (matched) {
-        setCourierId(matched.id)
-      }
+    if (!couriers.length) return
+    const exists = couriers.some((c) => c.id === courierId)
+    if (!courierId || !exists) {
+      setCourierId(couriers[0].id)
     }
-  }, [authedId, couriers])
+  }, [couriers, courierId])
 
   useEffect(() => {
     try {
@@ -129,53 +99,10 @@ export default function CourierPage() {
     return () => clearTimeout(t)
   }, [notice])
 
-  const courier = useMemo(() => {
-    if (!authedId) return null
-    return couriers.find((c) => c.id === authedId) || null
-  }, [authedId, couriers])
-
-  function handleCourierLogin(e) {
-    e.preventDefault()
-    setLoginError('')
-    const u = latinDigits(loginUser).trim().toLowerCase()
-    const p = latinDigits(loginPin).trim()
-    if (!u || !p) {
-      setLoginError('أدخل اسم الدخول (أو رقم الجوال) والرقم السري.')
-      return
-    }
-
-    const found = couriers.find((c) => {
-      const cUser = latinDigits(c.username || '').trim().toLowerCase()
-      const cPhone = latinDigits(c.phone || '').replace(/\D/g, '')
-      const inputDigits = u.replace(/\D/g, '')
-      const userMatches = (cUser && cUser === u) || (inputDigits && cPhone && cPhone === inputDigits)
-      const expectedPin = latinDigits(c.pin || '1234').trim() || '1234'
-      return userMatches && expectedPin === p
-    })
-
-    if (!found) {
-      setLoginError('بيانات الدخول أو الرقم السري غير صحيحة.')
-      return
-    }
-
-    if (found.active === false) {
-      setLoginError('هذا الحساب متوقف مؤقتاً من الإدارة.')
-      return
-    }
-
-    setAuthedId(found.id)
-    setCourierId(found.id)
-    saveAuthCourierId(found.id)
-    setLoginUser('')
-    setLoginPin('')
-    setNotice({ type: 'ok', text: `مرحباً ${found.name} — تم تسجيل دخولك بنجاح.` })
-  }
-
-  function handleLogout() {
-    setAuthedId('')
-    saveAuthCourierId('')
-    setLoginError('')
-  }
+  const courier = useMemo(
+    () => couriers.find((c) => c.id === courierId) || couriers[0] || null,
+    [couriers, courierId],
+  )
 
   const mine = useMemo(
     () => orders.filter((o) => courier && o.courierId === courier.id),
@@ -191,7 +118,6 @@ export default function CourierPage() {
   const shouldRing = !!courier && pending.some((o) => !silenced.has(o.id))
   const engine = useBellEngine({ armed: bellOn, shouldRing, muted, tone: officialTone })
 
-  // ── الموقع المباشر (GPS) ──
   const [gpsState, setGpsState] = useState('idle')
   const [gpsNote, setGpsNote] = useState('')
   const [gpsRetry, setGpsRetry] = useState(0)
@@ -356,7 +282,7 @@ export default function CourierPage() {
   }
 
   async function sendTestOrder() {
-    if (!courier) return setNotice({ type: 'error', text: 'سجّل دخول المندوب أولاً.' })
+    if (!courier) return setNotice({ type: 'error', text: 'أضف مندوباً أولاً.' })
     try {
       const row = await createOrder({
         courier,
@@ -399,83 +325,6 @@ export default function CourierPage() {
     }
   }
 
-  // ── شاشة تسجيل دخول المندوب ──
-  if (!courier) {
-    return (
-      <div className="h-full overflow-y-auto pb-28 md:pb-10">
-        <header className="sticky top-0 z-20 border-b border-white/8 bg-[#0b0b0e]/93 backdrop-blur-xl pt-[env(safe-area-inset-top,0px)]">
-          <div className="max-w-4xl mx-auto w-full px-4 md:px-6 py-3 md:py-4 flex items-center justify-between gap-2">
-            <div>
-              <h1 className="font-display text-[16px] leading-tight md:text-xl font-bold text-[#f4f1e8]">
-                دخول المندوب — بيت الفخامة
-              </h1>
-              <p className="text-[10.5px] md:text-xs text-[#ece9e2]/45 mt-0.5">
-                سجّل باسم الدخول أو رقم الجوال والرقم السري
-              </p>
-            </div>
-            <div className="hidden md:block shrink-0">
-              <ScreenSwitch />
-            </div>
-          </div>
-          <div className="md:hidden px-4 pb-3">
-            <ScreenSwitch full />
-          </div>
-        </header>
-
-        <div className="max-w-md mx-auto w-full px-4 py-8">
-          <div className="card p-5 md:p-6">
-            <div className="flex items-center gap-3 mb-4">
-              <span className="w-11 h-11 rounded-2xl grid place-items-center bg-[#d4af37]/15 border border-[#d4af37]/30 text-[#e6cd7a]">
-                <KeyRound size={20} />
-              </span>
-              <div>
-                <h2 className="font-display text-base font-bold text-[#f4f1e8]">تسجيل دخول المندوب</h2>
-                <p className="text-[11px] text-[#ece9e2]/45">أدخل بيانات المندوب المحددة من صفحة الفريق</p>
-              </div>
-            </div>
-
-            {loginError ? (
-              <div className="mb-3 rounded-xl px-3 py-2 text-xs font-semibold bg-[#ef4444]/12 border border-[#ef4444]/35 text-[#ff9b9b]">
-                {loginError}
-              </div>
-            ) : null}
-
-            <form onSubmit={handleCourierLogin} className="space-y-3">
-              <div>
-                <label className="label">اسم الدخول أو رقم الجوال</label>
-                <input
-                  className="field tnum"
-                  dir="ltr"
-                  value={loginUser}
-                  onChange={(e) => setLoginUser(e.target.value)}
-                  placeholder="مثال: khaled05 أو 05xxxxxxxx"
-                  autoFocus
-                />
-              </div>
-
-              <div>
-                <label className="label">الرقم السري</label>
-                <input
-                  type="password"
-                  className="field tnum"
-                  dir="ltr"
-                  value={loginPin}
-                  onChange={(e) => setLoginPin(e.target.value)}
-                  placeholder="••••"
-                />
-              </div>
-
-              <button type="submit" className="btn btn-gold w-full">
-                <ShieldCheck size={16} />
-                دخول إلى شاشة المندوب
-              </button>
-            </form>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className="h-full overflow-y-auto pb-28 md:pb-10">
       <header className="sticky top-0 z-20 border-b border-white/8 bg-[#0b0b0e]/93 backdrop-blur-xl pt-[env(safe-area-inset-top,0px)]">
@@ -486,21 +335,11 @@ export default function CourierPage() {
                 مطاعم ومطابخ بيت الفخامة — شاشة المندوب
               </h1>
               <p className="text-[10.5px] md:text-xs text-[#ece9e2]/45 mt-0.5">
-                تبوك • المندوب: <strong className="text-[#e6cd7a]">{courier.name}</strong>
+                تبوك • متابعة الطلبات والجرس والعهدة اليومية
               </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="hidden md:block">
-                <ScreenSwitch />
-              </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="btn btn-ghost !px-2.5 !min-h-[36px] !text-[11px]"
-              >
-                <LogOut size={13} />
-                <span>خروج</span>
-              </button>
+            <div className="hidden md:block shrink-0">
+              <ScreenSwitch />
             </div>
           </div>
 
@@ -534,15 +373,11 @@ export default function CourierPage() {
           <div className="flex items-center gap-1.5 mb-2">
             <select
               className="field !min-h-[42px] !py-1.5 !text-[13px] flex-1 min-w-0 font-semibold"
-              value={courier.id}
-              onChange={(e) => {
-                const nextId = e.target.value
-                setCourierId(nextId)
-                setAuthedId(nextId)
-                saveAuthCourierId(nextId)
-              }}
+              value={courier ? courier.id : ''}
+              onChange={(e) => setCourierId(e.target.value)}
               aria-label="اختيار المندوب"
             >
+              {couriers.length === 0 ? <option value="">لا يوجد مناديب</option> : null}
               {couriers.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -550,7 +385,8 @@ export default function CourierPage() {
               ))}
             </select>
             <button
-              onClick={() => setEditorCourier(courier)}
+              onClick={() => courier && setEditorCourier(courier)}
+              disabled={!courier}
               className="btn btn-ghost !px-3 !min-h-[42px] !py-1.5 shrink-0"
               aria-label="تعديل بيانات المندوب"
             >
@@ -696,7 +532,7 @@ export default function CourierPage() {
           <Stat
             label="مسلّم اليوم"
             value={deliveredToday.length}
-            hint={courier.name}
+            hint={`${courier ? courier.name : '—'}`}
             icon={CheckCircle2}
             accent="#4ade80"
             delay={0}
@@ -720,7 +556,7 @@ export default function CourierPage() {
         <section className="mb-5">
           <SectionHeading
             title="الطلبات النشطة والحالية"
-            subtitle={`المندوب: ${courier.name}`}
+            subtitle={courier ? `المندوب: ${courier.name}` : 'اختر مندوباً من الأعلى'}
             icon={Truck}
             action={
               <button
@@ -957,4 +793,3 @@ function CourierOrderCard({ order, index, busy, onAdvance }) {
     </article>
   )
 }
- 
