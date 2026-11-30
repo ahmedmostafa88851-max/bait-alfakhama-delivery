@@ -41,6 +41,7 @@ import OfficialToneCard from '../components/OfficialToneCard'
 import CloudStatusCard from '../components/CloudStatusCard'
 import LiveMapCard from '../components/LiveMapCard'
 import ScreenSwitch from '../components/ScreenSwitch'
+
 const toLatinDigits = (v) =>
   String(v || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
 
@@ -66,7 +67,6 @@ export default function AdminPage() {
   const [resetting, setResetting] = useState(false)
   const [courierFilter, setCourierFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
-  // null = مغلقة، {} = إضافة مندوب، { id, name, phone } = تعديل مندوب
   const [editorCourier, setEditorCourier] = useState(null)
 
   useEffect(() => {
@@ -81,8 +81,6 @@ export default function AdminPage() {
     return () => clearTimeout(t)
   }, [notice])
 
-  // تحديث فوري عند الدخول إلى لوحة الإدارة أو العودة إليها من تبويب آخر
-  // (بعد تغيير حالة من شاشة المندوب) — لا حاجة لتحديث يدوي.
   useEffect(() => {
     refetchOrders()
     refetchCouriers()
@@ -102,7 +100,7 @@ export default function AdminPage() {
 
   const stats = useMemo(() => {
     const total = orders.length
-    const inProgress = orders.filter((o) => ['assigned', 'accepted', 'picked'].includes(o.status)).length
+    const inProgress = orders.filter((o) => ['assigned', 'accepted', 'picked', 'on_the_way'].includes(o.status)).length
     const delivered = orders.filter((o) => o.status === 'delivered').length
     const deliveredToday = orders.filter(isDeliveredToday)
     const cash = deliveredToday.filter(isCash).reduce((s, o) => s + (Number(o.amount) || 0), 0)
@@ -199,7 +197,6 @@ export default function AdminPage() {
 
   return (
     <div className="h-full overflow-y-auto pb-28 md:pb-10">
-      {/* ── header ── */}
       <header className="sticky top-0 z-20 border-b border-white/8 bg-[#0b0b0e]/92 backdrop-blur-xl pt-[env(safe-area-inset-top,0px)]">
         <div className="max-w-6xl mx-auto w-full px-4 md:px-8 py-3.5 md:py-4">
           <div className="flex items-start justify-between gap-3">
@@ -312,7 +309,6 @@ export default function AdminPage() {
           </div>
         ) : null}
 
-        {/* ── KPIs ── */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-2.5 md:gap-3.5 mb-5">
           <Stat label="إجمالي الطلبات" value={stats.total} icon={Package} accent="#e8ca62" delay={0} />
           <Stat label="قيد التنفيذ الآن" value={stats.inProgress} icon={Truck} accent="#6aa9ff" delay={50} />
@@ -334,7 +330,6 @@ export default function AdminPage() {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-5">
-          {/* ── new order form ── */}
           <section className="card p-4 md:p-5 lg:col-span-2">
             <SectionHeading
               title="إضافة وإسناد طلب جديد"
@@ -423,7 +418,6 @@ export default function AdminPage() {
             </form>
           </section>
 
-          {/* ── daily custody ── */}
           <section className="card p-4 md:p-5">
             <SectionHeading
               title="عهدة المناديب اليومية"
@@ -497,18 +491,15 @@ export default function AdminPage() {
           </section>
         </div>
 
-        {/* ── خريطة المناديب الحيّة ── */}
         <div className="mt-4 md:mt-5">
           <LiveMapCard />
         </div>
 
-        {/* ── official bell tone (admin-only) ── */}
         <div className="mt-4 md:mt-5 max-w-3xl space-y-4">
           <OfficialToneCard onNotice={setNotice} />
           <CloudStatusCard />
         </div>
 
-        {/* ── live orders log ── */}
         <section className="mt-5 md:mt-6">
           <SectionHeading
             title="سجل الطلبات والمتابعة اللحظية"
@@ -699,7 +690,6 @@ function AdminOrderCard({ order, courierName, onDelete, index }) {
   )
 }
 
-// زر نسخ رسالة الخطأ الفعلية — لتسهيل إرسالها أو مراجعتها.
 function CopyDetail({ text }) {
   const [done, setDone] = useState(false)
   async function copy() {
@@ -722,3 +712,4 @@ function CopyDetail({ text }) {
     </button>
   )
 }
+ 
