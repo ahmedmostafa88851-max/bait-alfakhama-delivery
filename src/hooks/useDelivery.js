@@ -356,9 +356,9 @@ export function writeCache(coll, source, rows) {
   }
 }
 
-const EXT_REFRESH_DEBOUNCE = 220
-const EXT_SWEEP_MS = 4000
-const EXT_HEARTBEAT_MS = 15000
+const EXT_REFRESH_DEBOUNCE = 180
+const EXT_SWEEP_MS = 2500
+const EXT_HEARTBEAT_MS = 8000
 
 function useExternalCollection(coll, opts, enabled) {
   const order = (opts && opts.order) || ''
@@ -850,20 +850,21 @@ export async function publishLocation({ courier, order, lat, lng, accuracy }) {
 
   if (isExternal()) {
     let tableError = null
+    let tableOk = false
     try {
       const res = await writeLocationRow(courier.id, payload)
-      if (res && res.ok) return { ok: true, via: 'table' }
+      tableOk = !!(res && res.ok)
     } catch (e) {
       tableError = e
     }
     if (order && order.id && (await orderSupportsLocation())) {
       try {
         await updateExternal(ORDERS, order.id, { lat: la, lng: ln, locationUpdatedAt: at })
-        if (!tableError) return { ok: true, via: 'order' }
-      } catch (e) {
+      } catch {
         /* ignore */
       }
     }
+    if (tableOk) return { ok: true, via: 'table' }
     return {
       ok: false,
       reason: 'write-failed',
@@ -972,7 +973,7 @@ export function saveBellPrefs({ enabled, muted }) {
   }
 }
 
-function beep(ctx, { freq, at, dur = 0.55, gain = 0.22, type = 'sine', attack = 0.03 }) {
+function beep(ctx, { freq, at, dur = 0.55, gain = 0.24, type = 'sine', attack = 0.03 }) {
   const now = ctx.currentTime + at
   const osc = ctx.createOscillator()
   const g = ctx.createGain()
@@ -991,19 +992,44 @@ export function playTone(ctx, toneId = 'classic') {
   if (!ctx) return
   try {
     if (toneId === 'double') {
-      beep(ctx, { freq: 1318.5, at: 0, dur: 0.16, gain: 0.24, type: 'triangle' })
-      beep(ctx, { freq: 1568, at: 0.19, dur: 0.22, gain: 0.24, type: 'triangle' })
+      beep(ctx, { freq: 1318.5, at: 0, dur: 0.18, gain: 0.26, type: 'triangle' })
+      beep(ctx, { freq: 1568, at: 0.2, dur: 0.24, gain: 0.26, type: 'triangle' })
       return
     }
     if (toneId === 'calm') {
-      beep(ctx, { freq: 660, at: 0, dur: 1.1, gain: 0.14, type: 'sine', attack: 0.09 })
-      beep(ctx, { freq: 990, at: 0.02, dur: 0.9, gain: 0.06, type: 'sine', attack: 0.12 })
+      beep(ctx, { freq: 660, at: 0, dur: 1.1, gain: 0.16, type: 'sine', attack: 0.09 })
+      beep(ctx, { freq: 990, at: 0.02, dur: 0.9, gain: 0.08, type: 'sine', attack: 0.12 })
       return
     }
     beep(ctx, { freq: 880, at: 0, dur: 0.55 })
     beep(ctx, { freq: 1174.7, at: 0.16, dur: 0.55 })
     beep(ctx, { freq: 1568, at: 0.32, dur: 0.55 })
   } catch (e) {
+    /* ignore */
+  }
+}
+
+function triggerAlertVibration() {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate([320, 140, 320, 140, 450])
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+function showBrowserAlertNotification() {
+  try {
+    if (typeof window === 'undefined' || !('Notification' in window)) return
+    if (Notification.permission === 'granted') {
+      new Notification('بيت الفخامة — طلب جديد بانتظار القبول', {
+        body: 'تم إسناد طلب جديد لك، افتح شاشة المندوب لقبول الطلب.',
+        tag: 'bf-new-order-alert',
+        renotify: true,
+      })
+    }
+  } catch {
     /* ignore */
   }
 }
@@ -1043,6 +1069,7 @@ export function useBellEngine({ armed, shouldRing, muted, tone }) {
   const timerRef = useRef(null)
   const audioRef = useRef(null)
   const audioUrlRef = useRef('')
+  const alertedRef = useRef(false)
   const toneRef = useRef(tone)
   toneRef.current = tone
 
@@ -1100,10 +1127,22 @@ export function useBellEngine({ armed, shouldRing, muted, tone }) {
         }
       }
     }
+
+    if (!shouldRing) {
+      alertedRef.current = false
+    }
+
     if (!armed || muted || !shouldRing) {
       stop()
       return stop
     }
+
+    if (!alertedRef.current) {
+      alertedRef.current = true
+      triggerAlertVibration()
+      showBrowserAlertNotification()
+    }
+
     if (toneKind === 'file' && toneUrl) {
       const a = ensureAudio(toneUrl)
       if (a) {
@@ -1121,7 +1160,8 @@ export function useBellEngine({ armed, shouldRing, muted, tone }) {
     timerRef.current = setInterval(() => {
       if (ctxRef.current && ctxRef.current.state === 'suspended') ctxRef.current.resume()
       playTone(ctxRef.current, toneId || 'classic')
-    }, 4000)
+      triggerAlertVibration()
+    }, 3500)
     return stop
   }, [armed, muted, shouldRing, toneKind, toneId, toneUrl])
 
@@ -1146,6 +1186,17 @@ export function useBellEngine({ armed, shouldRing, muted, tone }) {
 
   return {
     unlock: (t) => {
+      try {
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'default'
+        ) {
+          Notification.requestPermission().catch(() => {})
+        }
+      } catch {
+        /* ignore */
+      }
       const tt = t || toneRef.current
       if (isFileTone(tt)) {
         const a = ensureAudio(tt.url)
@@ -1169,4 +1220,3 @@ export function useBellEngine({ armed, shouldRing, muted, tone }) {
     preview: (t) => previewToneNow(t || toneRef.current),
   }
 }
- 
