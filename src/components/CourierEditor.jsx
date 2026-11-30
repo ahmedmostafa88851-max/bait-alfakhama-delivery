@@ -6,11 +6,9 @@ import { addCourier, updateCourier } from '../hooks/useDelivery'
 const toLatinDigits = (v) =>
   String(v || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
 
-// إضافة مندوب جديد أو تعديل بيانات مندوب موجود.
-// البيانات تُحفظ في المجموعة المشتركة، فتظهر في اللوحة وشاشة المندوب معاً.
 export default function CourierEditor({ open, onClose, courier = null, onSaved, onError }) {
   const editing = !!courier
-  const [form, setForm] = useState({ name: '', phone: '' })
+  const [form, setForm] = useState({ name: '', phone: '', active: true })
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -18,6 +16,7 @@ export default function CourierEditor({ open, onClose, courier = null, onSaved, 
     setForm({
       name: courier?.name || '',
       phone: courier?.phone || '',
+      active: courier?.active !== false,
     })
   }, [open, courier])
 
@@ -28,9 +27,11 @@ export default function CourierEditor({ open, onClose, courier = null, onSaved, 
     setSaving(true)
     try {
       const phone = toLatinDigits(form.phone).trim()
-      if (editing) await updateCourier(courier.id, { name, phone })
-      else await addCourier({ name, phone })
-      onSaved && onSaved(editing ? 'تم تحديث بيانات المندوب.' : `تمت إضافة ${name} إلى قائمة المناديب.`)
+      const active = !!form.active
+      if (editing) await updateCourier(courier.id, { name, phone, active })
+      else await addCourier({ name, phone, active })
+      onSaved &&
+        onSaved(editing ? 'تم تحديث بيانات المندوب.' : `تمت إضافة ${name} إلى قائمة المناديب.`)
       onClose()
     } catch (err) {
       onError && onError(editing ? 'تعذّر تحديث بيانات المندوب.' : 'تعذّر إضافة المندوب.')
@@ -63,10 +64,24 @@ export default function CourierEditor({ open, onClose, courier = null, onSaved, 
             placeholder="05xxxxxxxx"
           />
         </div>
+        <label className="flex items-center justify-between gap-3 rounded-xl bg-white/4 border border-white/10 px-3 py-2.5 cursor-pointer">
+          <div>
+            <div className="text-[12.5px] font-semibold text-[#f2efe6]">حالة المندوب في التشغيل</div>
+            <div className="text-[10.5px] text-[#ece9e2]/45">
+              {form.active ? 'نشط — متاح لاستلام وإسناد الطلبات' : 'متوقف مؤقتاً — مستبعد من الإسناد الجديد'}
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={!!form.active}
+            onChange={(e) => setForm((n) => ({ ...n, active: e.target.checked }))}
+            className="w-4 h-4 accent-[#d4af37]"
+          />
+        </label>
         <p className="text-[11px] text-[#ece9e2]/45 leading-relaxed">
           {editing
-            ? 'تغيير الاسم يظهر فوراً في قائمة الاختيار وفي عهدة المناديب اليومية على الشاشتين.'
-            : 'لإتاحة الدخول للمندوب على جواله، أضِفه كذلك كعضو في الفريق من زر «إدارة الفريق» في قائمة التطبيق، وسلّمه اسم المستخدم وكلمة المرور.'}
+            ? 'تعديلات الاسم والجوال والحالة تُحدّث فوراً في لوحة الإدارة وشاشة المندوب.'
+            : 'يُضاف المندوب مباشرة إلى قائمة المناديب ويمكن إسناد الطلبات له وتفعيل حسابه على جواله.'}
         </p>
         <button type="submit" className="btn btn-gold w-full" disabled={saving}>
           {editing ? <Save size={15} /> : <UserPlus size={15} />}
