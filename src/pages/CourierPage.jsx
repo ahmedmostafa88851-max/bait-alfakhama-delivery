@@ -20,6 +20,7 @@ import {
   Pencil,
   Volume2,
   Music,
+  LocateFixed,
 } from 'lucide-react'
 import {
   useCouriers,
@@ -76,6 +77,7 @@ export default function CourierPage() {
   const [editorCourier, setEditorCourier] = useState(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const [resetting, setResetting] = useState(false)
+  const [sendingNow, setSendingNow] = useState(false)
 
   useEffect(() => {
     if (!couriers.length) return
@@ -124,6 +126,7 @@ export default function CourierPage() {
   const watchRef = useRef(null)
   const lastSentAtRef = useRef(0)
   const lastPointRef = useRef(null)
+  const wakeLockRef = useRef(null)
 
   const trackingOrder =
     active.find((o) => o.status === 'on_the_way') ||
@@ -134,6 +137,46 @@ export default function CourierPage() {
   const tracksNow = !!courier && !!trackingOrder
   const courierIdForTrack = courier ? courier.id : ''
   const trackingOrderId = trackingOrder ? trackingOrder.id : ''
+
+  // إبقاء شاشة الجوال مضاءة قدر الإمكان أثناء عمل المندوب أو رنين الطلب
+  useEffect(() => {
+    const shouldKeepAwake = tracksNow || shouldRing
+    if (!shouldKeepAwake) {
+      if (wakeLockRef.current) {
+        wakeLockRef.current.release().catch(() => {})
+        wakeLockRef.current = null
+      }
+      return undefined
+    }
+    let alive = true
+    const requestWake = async () => {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.wakeLock && !wakeLockRef.current) {
+          const wl = await navigator.wakeLock.request('screen')
+          if (!alive) {
+            wl.release().catch(() => {})
+            return
+          }
+          wakeLockRef.current = wl
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    requestWake()
+    const onVis = () => {
+      if (typeof document !== 'undefined' && !document.hidden) requestWake()
+    }
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis)
+    return () => {
+      alive = false
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis)
+      if (wakeLockRef.current) {
+        wakeLockRef.current.release().catch(() => {})
+        wakeLockRef.current = null
+      }
+    }
+  }, [tracksNow, shouldRing])
 
   useEffect(() => {
     const stopWatch = () => {
@@ -161,7 +204,7 @@ export default function CourierPage() {
     let alive = true
     setGpsState((s) => (s === 'active' ? s : 'waiting'))
 
-    const send = (pos) => {
+    const send = (pos, force = false) => {
       const latitude = Number(pos.coords.latitude)
       const longitude = Number(pos.coords.longitude)
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return
@@ -173,7 +216,7 @@ export default function CourierPage() {
         const dLng = (longitude - prev.lng) * 111320 * Math.cos((latitude * Math.PI) / 180)
         moved = Math.hypot(dLat, dLng)
       }
-      if (prev && now - lastSentAtRef.current < 12000 && moved < 30) return
+      if (!force && prev && now - lastSentAtRef.current < 4000 && moved < 10) return
       lastSentAtRef.current = now
       lastPointRef.current = { lat: latitude, lng: longitude }
       publishLocation({
@@ -186,7 +229,7 @@ export default function CourierPage() {
         .then((res) => {
           if (!alive) return
           if (res && res.ok) {
-            setGpsNote('')
+            setGpsNote(`آخر بث: ${fmtTime(new Date().toISOString())}`)
             return
           }
           if (res && res.reason === 'bad-coords') {
@@ -204,7 +247,7 @@ export default function CourierPage() {
     const onOk = (pos) => {
       if (!alive) return
       setGpsState('active')
-      send(pos)
+      send(pos, !lastPointRef.current)
     }
     const onErr = (err) => {
       if (!alive) return
@@ -213,10 +256,15 @@ export default function CourierPage() {
     }
 
     try {
+      navigator.geolocation.getCurrentPosition(onOk, () => {}, {
+        enableHighAccuracy: true,
+        timeout: 12000,
+        maximumAge: 0,
+      })
       watchRef.current = navigator.geolocation.watchPosition(onOk, onErr, {
         enableHighAccuracy: true,
-        timeout: 20000,
-        maximumAge: 5000,
+        timeout: 15000,
+        maximumAge: 1000,
       })
     } catch {
       setGpsState('error')
@@ -229,10 +277,55 @@ export default function CourierPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tracksNow, courierIdForTrack, trackingOrderId, gpsRetry])
 
+  async function sendLocationNow() {
+    if (!courier) {
+      return setNotice({ type: 'error', text: 'اختر مندوباً أولاً.' })
+    }
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      return setNotice({ type: 'error', text: 'الموقع غير مدعوم على هذا الجهاز.' })
+    }
+    setSendingNow(true)
+    try {
+      const pos = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 0,
+        })
+      })
+      const latitude = Number(pos.coords.latitude)
+      const longitude = Number(pos.coords.longitude)
+      lastSentAtRef.current = Date.now()
+      lastPointRef.current = { lat: latitude, lng: longitude }
+      const res = await publishLocation({
+        courier,
+        order: trackingOrder,
+        lat: latitude,
+        lng: longitude,
+        accuracy: Number(pos.coords.accuracy),
+      })
+      if (res && res.ok) {
+        setGpsState('active')
+        setGpsNote(`تم بث الموقع الآن (${fmtTime(new Date().toISOString())})`)
+        setNotice({ type: 'ok', text: `تم إرسال موقع ${courier.name} إلى الخريطة الحية.` })
+      } else {
+        setNotice({
+          type: 'error',
+          text: res && res.error ? `تعذّر إرسال الموقع: ${res.error}` : 'تعذّر حفظ الموقع في القاعدة.',
+        })
+      }
+    } catch (err) {
+      setGpsState(err && err.code === 1 ? 'denied' : 'error')
+      setNotice({ type: 'error', text: 'تأكد من تفعيل GPS ومنح إذن الموقع للمتصفح.' })
+    } finally {
+      setSendingNow(false)
+    }
+  }
+
   const gpsChip = {
-    idle: { text: 'الموقع: يُفعَّل مع الطلب النشط', color: '#ece9e2', bg: 'rgba(255,255,255,0.05)', border: 'rgba(255,255,255,0.14)' },
+    idle: { text: 'الموقع: يُفعَّل مع الطلب النشط أو زر التحديث', color: '#ece9e2', bg: 'rgba(255,255,255,0.05)', border: 'rgba(255,255,255,0.14)' },
     waiting: { text: 'الموقع: جارٍ تحديد موقعك…', color: '#ffb547', bg: 'rgba(245,158,11,0.12)', border: 'rgba(245,158,11,0.35)' },
-    active: { text: 'الموقع: مباشر — الإدارة ترى موقعك', color: '#4ade80', bg: 'rgba(34,197,94,0.12)', border: 'rgba(34,197,94,0.4)' },
+    active: { text: 'الموقع: مباشر — الإدارة ترى تحركك', color: '#4ade80', bg: 'rgba(34,197,94,0.12)', border: 'rgba(34,197,94,0.4)' },
     denied: { text: 'الموقع: يحتاج إذن الموقع', color: '#ff9b9b', bg: 'rgba(239,68,68,0.12)', border: 'rgba(239,68,68,0.4)' },
     error: { text: 'الموقع: تعذّر التحديد — أعد المحاولة', color: '#ffb547', bg: 'rgba(245,158,11,0.12)', border: 'rgba(245,158,11,0.35)' },
     unsupported: { text: 'الموقع: غير مدعوم على هذا الجهاز', color: '#ece9e2', bg: 'rgba(255,255,255,0.05)', border: 'rgba(255,255,255,0.14)' },
@@ -460,13 +553,23 @@ export default function CourierPage() {
                 {gpsChip.text}
               </div>
               {gpsNote ? (
-                <div className="text-[10px] text-[#ffb547]/85 leading-snug mt-0.5">{gpsNote}</div>
+                <div className="text-[10px] text-[#ece9e2]/65 leading-snug mt-0.5">{gpsNote}</div>
               ) : null}
             </div>
+            <button
+              type="button"
+              onClick={sendLocationNow}
+              disabled={sendingNow}
+              className="btn btn-outline-gold !px-2.5 !min-h-[34px] !py-1 !text-[10.5px] shrink-0"
+            >
+              <LocateFixed size={12} className="shrink-0" />
+              {sendingNow ? 'جارٍ البث…' : 'تحديث موقعي الآن'}
+            </button>
             {gpsState === 'denied' || gpsState === 'error' ? (
               <button
+                type="button"
                 onClick={() => setGpsRetry((n) => n + 1)}
-                className="btn btn-outline-gold !px-2 !min-h-[32px] !py-1 !text-[10.5px] shrink-0"
+                className="btn btn-ghost !px-2 !min-h-[34px] !py-1 !text-[10.5px] shrink-0"
               >
                 إعادة المحاولة
               </button>
@@ -793,3 +896,4 @@ function CourierOrderCard({ order, index, busy, onAdvance }) {
     </article>
   )
 }
+ 
