@@ -1,14 +1,32 @@
 import { useEffect, useState } from 'react'
-import { UserPlus, Save } from 'lucide-react'
+import { UserPlus, Save, KeyRound, Eye, EyeOff } from 'lucide-react'
 import { Modal } from './ui'
 import { addCourier, updateCourier } from '../hooks/useDelivery'
 
 const toLatinDigits = (v) =>
   String(v || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
 
+function suggestUsername(name, phone) {
+  const cleanPhone = toLatinDigits(phone || '').replace(/\D/g, '')
+  if (cleanPhone.length >= 4) return `d_${cleanPhone.slice(-6)}`
+  const slug = String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-z0-9_\u0600-\u06ff]/g, '')
+  return slug ? `d_${slug.slice(0, 14)}` : ''
+}
+
 export default function CourierEditor({ open, onClose, courier = null, onSaved, onError }) {
   const editing = !!courier
-  const [form, setForm] = useState({ name: '', phone: '', active: true })
+  const [form, setForm] = useState({
+    name: '',
+    phone: '',
+    username: '',
+    pin: '',
+    active: true,
+  })
+  const [showPin, setShowPin] = useState(false)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -16,8 +34,11 @@ export default function CourierEditor({ open, onClose, courier = null, onSaved, 
     setForm({
       name: courier?.name || '',
       phone: courier?.phone || '',
+      username: courier?.username || '',
+      pin: courier?.pin || '',
       active: courier?.active !== false,
     })
+    setShowPin(false)
   }, [open, courier])
 
   async function submit(e) {
@@ -27,11 +48,23 @@ export default function CourierEditor({ open, onClose, courier = null, onSaved, 
     setSaving(true)
     try {
       const phone = toLatinDigits(form.phone).trim()
+      const username =
+        toLatinDigits(form.username).trim() || suggestUsername(name, phone)
+      const pin = toLatinDigits(form.pin).trim() || '1234'
       const active = !!form.active
-      if (editing) await updateCourier(courier.id, { name, phone, active })
-      else await addCourier({ name, phone, active })
+
+      if (editing) {
+        await updateCourier(courier.id, { name, phone, username, pin, active })
+      } else {
+        await addCourier({ name, phone, username, pin, active })
+      }
+
       onSaved &&
-        onSaved(editing ? 'تم تحديث بيانات المندوب.' : `تمت إضافة ${name} إلى قائمة المناديب.`)
+        onSaved(
+          editing
+            ? `تم تحديث بيانات ${name} (الدخول: ${username} / السري: ${pin}).`
+            : `تمت إضافة ${name} — اسم الدخول: ${username} | الرقم السري: ${pin}`,
+        )
       onClose()
     } catch (err) {
       onError && onError(editing ? 'تعذّر تحديث بيانات المندوب.' : 'تعذّر إضافة المندوب.')
@@ -53,8 +86,9 @@ export default function CourierEditor({ open, onClose, courier = null, onSaved, 
             autoFocus
           />
         </div>
+
         <div>
-          <label className="label">رقم الجوال (اختياري)</label>
+          <label className="label">رقم الجوال</label>
           <input
             className="field tnum"
             dir="ltr"
@@ -64,11 +98,46 @@ export default function CourierEditor({ open, onClose, courier = null, onSaved, 
             placeholder="05xxxxxxxx"
           />
         </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label className="label">اسم الدخول للتطبيق</label>
+            <input
+              className="field tnum"
+              dir="ltr"
+              value={form.username}
+              onChange={(e) => setForm((n) => ({ ...n, username: e.target.value }))}
+              placeholder="مثال: khaled05"
+            />
+          </div>
+          <div>
+            <label className="label">الرقم السري (كلمة المرور)</label>
+            <div className="relative">
+              <input
+                type={showPin ? 'text' : 'password'}
+                className="field tnum !pl-9"
+                dir="ltr"
+                value={form.pin}
+                onChange={(e) => setForm((n) => ({ ...n, pin: e.target.value }))}
+                placeholder="مثال: 1234"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPin((v) => !v)}
+                className="w-7 h-7 grid place-items-center text-[#ece9e2]/55 hover:text-[#e6cd7a] absolute left-1.5 top-1/2 -translate-y-1/2"
+                aria-label="إظهار أو إخفاء الرقم السري"
+              >
+                {showPin ? <EyeOff size={14} /> : <Eye size={14} />}
+              </button>
+            </div>
+          </div>
+        </div>
+
         <label className="flex items-center justify-between gap-3 rounded-xl bg-white/4 border border-white/10 px-3 py-2.5 cursor-pointer">
           <div>
             <div className="text-[12.5px] font-semibold text-[#f2efe6]">حالة المندوب في التشغيل</div>
             <div className="text-[10.5px] text-[#ece9e2]/45">
-              {form.active ? 'نشط — متاح لاستلام وإسناد الطلبات' : 'متوقف مؤقتاً — مستبعد من الإسناد الجديد'}
+              {form.active ? 'نشط — متاح للإسناد والدخول' : 'متوقف مؤقتاً — مستبعد من الإسناد الجديد'}
             </div>
           </div>
           <input
@@ -78,11 +147,15 @@ export default function CourierEditor({ open, onClose, courier = null, onSaved, 
             className="w-4 h-4 accent-[#d4af37]"
           />
         </label>
-        <p className="text-[11px] text-[#ece9e2]/45 leading-relaxed">
-          {editing
-            ? 'تعديلات الاسم والجوال والحالة تُحدّث فوراً في لوحة الإدارة وشاشة المندوب.'
-            : 'يُضاف المندوب مباشرة إلى قائمة المناديب ويمكن إسناد الطلبات له وتفعيل حسابه على جواله.'}
-        </p>
+
+        <div className="flex items-start gap-2 rounded-xl bg-[#d4af37]/8 border border-[#d4af37]/20 px-3 py-2 text-[10.5px] text-[#ece9e2]/65 leading-relaxed">
+          <KeyRound size={14} className="text-[#d4af37] shrink-0 mt-0.5" />
+          <span>
+            إذا تركت اسم الدخول أو الرقم السري فارغاً يتم ضبطهما تلقائياً (الرقم السري الافتراضي{' '}
+            <strong className="text-[#e6cd7a] tnum">1234</strong>) ويمكن تعديلهما في أي وقت.
+          </span>
+        </div>
+
         <button type="submit" className="btn btn-gold w-full" disabled={saving}>
           {editing ? <Save size={15} /> : <UserPlus size={15} />}
           {saving ? 'جارٍ الحفظ…' : editing ? 'حفظ التعديلات' : 'إضافة المندوب'}
