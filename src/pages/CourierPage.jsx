@@ -12,6 +12,7 @@ import {
   Wallet,
   CreditCard,
   ChefHat,
+  Navigation,
   Truck,
   RotateCcw,
   Package,
@@ -19,7 +20,6 @@ import {
   Pencil,
   Volume2,
   Music,
-  Navigation,
 } from 'lucide-react'
 import {
   useCouriers,
@@ -52,7 +52,6 @@ const TEST_ITEMS = [
   'كبسة دجاج ×1، حمص ×1، مشروب ×1',
   'مشاوي مشكلة ×1، خبز ×2',
 ]
-const DEFAULT_ITEMS = 'مندي لحم ×1، سلطة ×2، مشروب ×2'
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]
 const latinDigits = (v) => String(v || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
@@ -60,7 +59,6 @@ const latinDigits = (v) => String(v || '').replace(/[٠-٩]/g, (d) => String('٠
 export default function CourierPage() {
   const { data: couriers } = useCouriers()
   const { data: orders, loading, stale } = useOrders()
-  // النغمة الرسمية المعتمدة من لوحة الإدارة — للقراءة فقط هنا.
   const { tone: officialTone } = useOfficialTone()
 
   const [bellOn, setBellOn] = useState(() => readBellPrefs().enabled)
@@ -74,10 +72,7 @@ export default function CourierPage() {
   })
   const [notice, setNotice] = useState(null)
   const [busyId, setBusyId] = useState(null)
-  // Orders accepted on this device — silence the bell at once, before the
-  // round trip that flips their status comes back.
   const [silenced, setSilenced] = useState(() => new Set())
-  // null = لا نافذة، {} = إضافة مندوب، { id, name, phone } = تعديل مندوب
   const [editorCourier, setEditorCourier] = useState(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const [resetting, setResetting] = useState(false)
@@ -117,9 +112,7 @@ export default function CourierPage() {
   const engine = useBellEngine({ armed: bellOn, shouldRing, muted, tone: officialTone })
 
   // ── الموقع المباشر (GPS) ──
-  // يُشغَّل تلقائياً حين يكون للمندوب طلب نشط (مُسند / مقبول / مستلم من
-  // المطبخ) ويُرسل الإحداثيات إلى الإدارة بشكل متقطع (كل ١٢ ثانية أو ٣٠ متراً).
-  const [gpsState, setGpsState] = useState('idle') // idle|waiting|active|denied|error|unsupported
+  const [gpsState, setGpsState] = useState('idle')
   const [gpsNote, setGpsNote] = useState('')
   const [gpsRetry, setGpsRetry] = useState(0)
   const watchRef = useRef(null)
@@ -127,6 +120,7 @@ export default function CourierPage() {
   const lastPointRef = useRef(null)
 
   const trackingOrder =
+    active.find((o) => o.status === 'on_the_way') ||
     active.find((o) => o.status === 'picked') ||
     active.find((o) => o.status === 'accepted') ||
     active[0] ||
@@ -193,7 +187,6 @@ export default function CourierPage() {
             setGpsNote('إحداثيات غير صالحة من الجهاز — لم يُرسل الموقع.')
             return
           }
-          // نص خطأ القاعدة الحقيقي (code · message · details) عند فشل الكتابة
           if (res && res.error) setGpsNote(`تعذّر حفظ الموقع: ${res.error}`)
           else if (res && res.reason === 'no-courier') setGpsNote('اختر مندوباً أولاً.')
         })
@@ -265,11 +258,11 @@ export default function CourierPage() {
   async function onAdvance(order) {
     setBusyId(order.id)
     if (order.status === 'assigned') {
-      // Stop the bell right now — the status flip lands a moment later.
       setSilenced((prev) => new Set(prev).add(order.id))
     }
     try {
-      const row = await advanceOrder(order)
+      const nextStatus = order.status === 'picked' ? 'on_the_way' : undefined
+      const row = await advanceOrder(order, nextStatus ? { nextStatus, status: nextStatus } : undefined)
       if (!row) setNotice({ type: 'error', text: 'تم تحديث الطلب من جهاز آخر — تحقق من الحالة.' })
     } catch (e) {
       setNotice({
@@ -328,7 +321,6 @@ export default function CourierPage() {
 
   return (
     <div className="h-full overflow-y-auto pb-28 md:pb-10">
-      {/* ── sticky header ── */}
       <header className="sticky top-0 z-20 border-b border-white/8 bg-[#0b0b0e]/93 backdrop-blur-xl pt-[env(safe-area-inset-top,0px)]">
         <div className="max-w-4xl mx-auto w-full px-4 md:px-6 py-3 md:py-4">
           <div className="flex items-start justify-between gap-2 mb-2.5">
@@ -431,7 +423,6 @@ export default function CourierPage() {
             </button>
           </div>
 
-          {/* ── النغمة الرسمية (معتمدة من لوحة الإدارة — غير قابلة للتغيير هنا) ── */}
           <div className="flex items-center gap-2 mt-1.5 rounded-xl bg-[#d4af37]/8 border border-[#d4af37]/22 px-2.5 py-1.5">
             <Music size={13} className="text-[#e6cd7a] shrink-0" />
             <div className="min-w-0 flex-1">
@@ -452,7 +443,6 @@ export default function CourierPage() {
             </button>
           </div>
 
-          {/* ── مؤشر الموقع المباشر ── */}
           <div
             className="flex items-center gap-2 mt-1.5 rounded-xl px-2.5 py-1.5 border"
             style={{ backgroundColor: gpsChip.bg, borderColor: gpsChip.border }}
@@ -508,7 +498,6 @@ export default function CourierPage() {
           </div>
         ) : null}
 
-        {/* ── new order alert banner ── */}
         {shouldRing ? (
           <div className="mb-4 rounded-2xl p-3.5 md:p-4 border-2 border-[#ef4444]/55 bg-[#ef4444]/10 pulse-alert fade-up">
             <div className="flex items-center gap-3">
@@ -533,7 +522,6 @@ export default function CourierPage() {
           </div>
         ) : null}
 
-        {/* ── courier stats ── */}
         <div className="grid grid-cols-3 gap-2 md:gap-3 mb-4">
           <Stat
             label="مسلّم اليوم"
@@ -559,7 +547,6 @@ export default function CourierPage() {
           />
         </div>
 
-        {/* ── active orders ── */}
         <section className="mb-5">
           <SectionHeading
             title="الطلبات النشطة والحالية"
@@ -600,7 +587,6 @@ export default function CourierPage() {
           )}
         </section>
 
-        {/* ── delivered today ── */}
         <section>
           <SectionHeading
             title="الطلبات المسلّمة اليوم"
@@ -664,9 +650,30 @@ export default function CourierPage() {
 }
 
 const NEXT = {
-  assigned: { label: 'قبول الطلب', color: 'linear-gradient(160deg,#e8ca62,#d4af37 55%,#b5902a)', text: '#17140a', icon: CheckCircle2 },
-  accepted: { label: 'استلام من المطبخ', color: 'linear-gradient(160deg,#ffc46b,#f59e0b)', text: '#1a1206', icon: ChefHat },
-  picked: { label: 'تم التسليم', color: 'linear-gradient(160deg,#6ee79a,#22c55e)', text: '#062012', icon: Truck },
+  assigned: {
+    label: 'قبول الطلب',
+    color: 'linear-gradient(160deg,#e8ca62,#d4af37 55%,#b5902a)',
+    text: '#17140a',
+    icon: CheckCircle2,
+  },
+  accepted: {
+    label: 'استلام من المطبخ',
+    color: 'linear-gradient(160deg,#ffc46b,#f59e0b)',
+    text: '#1a1206',
+    icon: ChefHat,
+  },
+  picked: {
+    label: 'في الطريق إلى العميل',
+    color: 'linear-gradient(160deg,#7dd3fc,#38bdf8)',
+    text: '#081b29',
+    icon: Navigation,
+  },
+  on_the_way: {
+    label: 'تم التسليم',
+    color: 'linear-gradient(160deg,#6ee79a,#22c55e)',
+    text: '#062012',
+    icon: Truck,
+  },
 }
 
 function CourierOrderCard({ order, index, busy, onAdvance }) {
@@ -780,3 +787,4 @@ function CourierOrderCard({ order, index, busy, onAdvance }) {
     </article>
   )
 }
+ 
