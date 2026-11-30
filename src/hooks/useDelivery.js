@@ -649,8 +649,26 @@ async function saveOrderRow(id, row) {
   await db.insertShared(ORDERS, row, id, orderOpts())
 }
 
-export async function advanceOrder(order) {
-  const step = NEXT_STEP[order.status]
+export async function advanceOrder(order, override) {
+  const baseStep = NEXT_STEP[order.status]
+  const customStatus = override && (override.nextStatus || override.status)
+  const step = customStatus
+    ? {
+        status: customStatus,
+        label: override.label || (NEXT_STEP[order.status] && NEXT_STEP[order.status].label) || customStatus,
+        field:
+          override.field ||
+          (customStatus === 'accepted'
+            ? 'acceptedAt'
+            : customStatus === 'picked'
+              ? 'pickedAt'
+              : customStatus === 'on_the_way'
+                ? 'onTheWayAt'
+                : customStatus === 'delivered'
+                  ? 'deliveredAt'
+                  : 'updatedAt'),
+      }
+    : baseStep
   if (!step) return null
   const at = new Date().toISOString()
   const patch = { status: step.status, [step.field]: at, updatedAt: at }
