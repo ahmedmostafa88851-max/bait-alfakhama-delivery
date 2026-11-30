@@ -86,21 +86,54 @@ export function coordOf(value, limit) {
   return n
 }
 
+const CREDS_STORAGE_KEY = 'siraj.courier.creds.v1'
+
+function readSavedCreds() {
+  try {
+    return JSON.parse(localStorage.getItem(CREDS_STORAGE_KEY) || '{}') || {}
+  } catch {
+    return {}
+  }
+}
+
+function saveCredsLocal(id, { username, pin }) {
+  try {
+    const map = readSavedCreds()
+    map[String(id)] = {
+      ...(map[String(id)] || {}),
+      ...(username !== undefined ? { username: String(username || '').trim() } : {}),
+      ...(pin !== undefined ? { pin: String(pin || '').trim() } : {}),
+    }
+    localStorage.setItem(CREDS_STORAGE_KEY, JSON.stringify(map))
+  } catch {
+    /* ignore */
+  }
+}
+
 function normalizeRow(coll, row) {
   if (!row) return row
   const map = FIELD_MAP[coll]
-  if (!map || Object.keys(map).length === 0) return row
   let out = row
-  for (const key of Object.keys(map)) {
-    const snake = map[key]
-    if (row[key] === undefined && row[snake] !== undefined) {
-      if (out === row) out = { ...row }
-      out[key] = row[snake]
+  if (map && Object.keys(map).length > 0) {
+    for (const key of Object.keys(map)) {
+      const snake = map[key]
+      if (row[key] === undefined && row[snake] !== undefined) {
+        if (out === row) out = { ...row }
+        out[key] = row[snake]
+      }
     }
   }
   if (coll === ORDERS) {
     if (out === row) out = { ...row }
     out.amount = Number(out.amount) || 0
+  }
+  if (coll === COURIERS) {
+    const localCreds = readSavedCreds()[String(out.id)]
+    if (localCreds) {
+      if (out === row) out = { ...row }
+      if (!out.username && localCreds.username) out.username = localCreds.username
+      if (!out.pin && localCreds.pin) out.pin = localCreds.pin
+    }
   }
   if (coll === LOCATIONS) {
     if (out === row) out = { ...row }
@@ -112,7 +145,7 @@ function normalizeRow(coll, row) {
 
 const normalizeRows = (coll, rows) => (rows || []).map((r) => normalizeRow(coll, r))
 
-const COURIER_FIELDS = ['name', 'phone', 'active']
+const COURIER_FIELDS = ['name', 'phone', 'username', 'pin', 'active']
 
 const ORDER_WRITABLE = ['status', 'acceptedAt', 'pickedAt', 'onTheWayAt', 'deliveredAt']
 
@@ -537,9 +570,9 @@ function useCloudCollection(coll, opts) {
 }
 
 const SEED_COURIERS = [
-  { id: 'c-salem', name: 'سالم الحربي', phone: '0551234567' },
-  { id: 'c-ahmad', name: 'أحمد العطوي', phone: '0553456789' },
-  { id: 'c-mahmoud', name: 'محمود البلوي', phone: '0555678901' },
+  { id: 'c-salem', name: 'سالم الحربي', phone: '0551234567', username: 'salem', pin: '1234' },
+  { id: 'c-ahmad', name: 'أحمد العطوي', phone: '0553456789', username: 'ahmad', pin: '1234' },
+  { id: 'c-mahmoud', name: 'محمود البلوي', phone: '0555678901', username: 'mahmoud', pin: '1234' },
 ]
 
 let seedStarted = false
@@ -711,17 +744,31 @@ export async function removeOrder(id) {
   await db.deleteShared(ORDERS, id)
 }
 
-export async function addCourier({ name, phone, active = true }) {
+export async function addCourier({ name, phone, username = '', pin = '1234', active = true }) {
   const clean = String(name || '').trim()
   if (!clean) throw new Error('empty')
   const id = `courier-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-  const payload = { name: clean, phone: String(phone || '').trim(), active: active !== false }
+  const cleanPhone = String(phone || '').trim()
+  const cleanUser = String(username || '').trim()
+  const cleanPin = String(pin || '1234').trim() || '1234'
+  const payload = {
+    name: clean,
+    phone: cleanPhone,
+    username: cleanUser,
+    pin: cleanPin,
+    active: active !== false,
+  }
+  saveCredsLocal(id, { username: cleanUser, pin: cleanPin })
   await ensureMode()
   if (isExternal()) {
     try {
       await insertExternal(COURIERS, { id, ...payload })
-    } catch (e) {
-      await insertExternal(COURIERS, { id, name: payload.name, phone: payload.phone })
+    } catch {
+      try {
+        await insertExternal(COURIERS, { id, name: clean, phone: cleanPhone, active: payload.active })
+      } catch {
+        await insertExternal(COURIERS, { id, name: clean, phone: cleanPhone })
+      }
     }
     return id
   }
@@ -729,23 +776,27 @@ export async function addCourier({ name, phone, active = true }) {
   return id
 }
 
-export async function updateCourier(id, { name, phone, active }) {
+export async function updateCourier(id, { name, phone, username, pin, active }) {
   const clean = String(name || '').trim()
   if (!clean) throw new Error('empty')
   const patch = { name: clean }
   if (typeof phone === 'string') patch.phone = phone.trim()
+  if (typeof username === 'string') patch.username = username.trim()
+  if (typeof pin === 'string') patch.pin = pin.trim()
   if (typeof active === 'boolean') patch.active = active
+  saveCredsLocal(id, { username: patch.username, pin: patch.pin })
   await ensureMode()
   if (isExternal()) {
     try {
       await updateExternal(COURIERS, id, patch)
-    } catch (e) {
-      if (typeof active === 'boolean') {
-        const fallback = { ...patch }
-        delete fallback.active
-        await updateExternal(COURIERS, id, fallback)
-      } else {
-        throw e
+    } catch {
+      const safePatch = { name: clean }
+      if (typeof phone === 'string') safePatch.phone = phone.trim()
+      if (typeof active === 'boolean') safePatch.active = active
+      try {
+        await updateExternal(COURIERS, id, safePatch)
+      } catch {
+        await updateExternal(COURIERS, id, { name: clean, phone: typeof phone === 'string' ? phone.trim() : '' })
       }
     }
     return
@@ -759,6 +810,8 @@ export async function toggleCourierActive(courier) {
   await updateCourier(courier.id, {
     name: courier.name,
     phone: courier.phone || '',
+    username: courier.username || '',
+    pin: courier.pin || '1234',
     active: nextActive,
   })
   return nextActive
