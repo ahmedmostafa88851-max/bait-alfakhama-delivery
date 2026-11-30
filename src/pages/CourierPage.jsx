@@ -138,7 +138,6 @@ export default function CourierPage() {
   const courierIdForTrack = courier ? courier.id : ''
   const trackingOrderId = trackingOrder ? trackingOrder.id : ''
 
-  // إبقاء شاشة الجوال مضاءة قدر الإمكان أثناء عمل المندوب أو رنين الطلب
   useEffect(() => {
     const shouldKeepAwake = tracksNow || shouldRing
     if (!shouldKeepAwake) {
