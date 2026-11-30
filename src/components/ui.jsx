@@ -121,12 +121,13 @@ const STEPS = [
   { key: 'assignedAt', label: 'إسناد' },
   { key: 'acceptedAt', label: 'قبول' },
   { key: 'pickedAt', label: 'استلام' },
+  { key: 'onTheWayAt', label: 'في الطريق' },
   { key: 'deliveredAt', label: 'تسليم' },
 ]
 
 export function Timeline({ order, compact = false }) {
   return (
-    <div className="grid grid-cols-4 gap-1.5" dir="rtl">
+    <div className="grid grid-cols-5 gap-1" dir="rtl">
       {STEPS.map((step, i) => {
         const at = order[step.key]
         const done = !!at
@@ -134,20 +135,20 @@ export function Timeline({ order, compact = false }) {
         return (
           <div
             key={step.key}
-            className="rounded-xl px-1.5 py-2 text-center border"
+            className="rounded-xl px-1 py-2 text-center border"
             style={{
               borderColor: done ? 'rgba(212,175,55,0.35)' : active ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.07)',
               backgroundColor: done ? 'rgba(212,175,55,0.09)' : 'rgba(255,255,255,0.025)',
             }}
           >
             <div
-              className={`text-[10px] font-semibold mb-0.5 ${done ? 'text-[#e6cd7a]' : 'text-[#ece9e2]/40'}`}
+              className={`text-[9.5px] font-semibold mb-0.5 truncate ${done ? 'text-[#e6cd7a]' : 'text-[#ece9e2]/40'}`}
             >
               {step.label}
             </div>
             <div
               dir="ltr"
-              className={`tnum ${compact ? 'text-[10px]' : 'text-[11px]'} font-semibold ${
+              className={`tnum ${compact ? 'text-[9.5px]' : 'text-[10.5px]'} font-semibold ${
                 done ? 'text-[#f2efe6]' : 'text-[#ece9e2]/30'
               }`}
             >
