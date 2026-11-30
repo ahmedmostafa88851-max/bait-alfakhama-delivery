@@ -112,7 +112,7 @@ function normalizeRow(coll, row) {
 
 const normalizeRows = (coll, rows) => (rows || []).map((r) => normalizeRow(coll, r))
 
-const COURIER_FIELDS = ['name', 'phone']
+const COURIER_FIELDS = ['name', 'phone', 'active']
 
 const ORDER_WRITABLE = ['status', 'acceptedAt', 'pickedAt', 'onTheWayAt', 'deliveredAt']
 
@@ -711,30 +711,67 @@ export async function removeOrder(id) {
   await db.deleteShared(ORDERS, id)
 }
 
-export async function addCourier({ name, phone }) {
+export async function addCourier({ name, phone, active = true }) {
   const clean = String(name || '').trim()
   if (!clean) throw new Error('empty')
   const id = `courier-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+  const payload = { name: clean, phone: String(phone || '').trim(), active: active !== false }
   await ensureMode()
   if (isExternal()) {
-    await insertExternal(COURIERS, { id, name: clean, phone: String(phone || '').trim() })
+    try {
+      await insertExternal(COURIERS, { id, ...payload })
+    } catch (e) {
+      await insertExternal(COURIERS, { id, name: payload.name, phone: payload.phone })
+    }
     return id
   }
-  await db.insertShared(COURIERS, { name: clean, phone: String(phone || '').trim() }, id, courierOpts())
+  await db.insertShared(COURIERS, payload, id, courierOpts())
   return id
 }
 
-export async function updateCourier(id, { name, phone }) {
+export async function updateCourier(id, { name, phone, active }) {
   const clean = String(name || '').trim()
   if (!clean) throw new Error('empty')
   const patch = { name: clean }
   if (typeof phone === 'string') patch.phone = phone.trim()
+  if (typeof active === 'boolean') patch.active = active
   await ensureMode()
   if (isExternal()) {
-    await updateExternal(COURIERS, id, patch)
+    try {
+      await updateExternal(COURIERS, id, patch)
+    } catch (e) {
+      if (typeof active === 'boolean') {
+        const fallback = { ...patch }
+        delete fallback.active
+        await updateExternal(COURIERS, id, fallback)
+      } else {
+        throw e
+      }
+    }
     return
   }
   await db.updateShared(COURIERS, id, patch, courierOpts())
+}
+
+export async function toggleCourierActive(courier) {
+  if (!courier || !courier.id) return
+  const nextActive = courier.active === false
+  await updateCourier(courier.id, {
+    name: courier.name,
+    phone: courier.phone || '',
+    active: nextActive,
+  })
+  return nextActive
+}
+
+export async function removeCourier(id) {
+  if (!id) return
+  await ensureMode()
+  if (isExternal()) {
+    await deleteExternal(COURIERS, id)
+    return
+  }
+  await db.deleteShared(COURIERS, id)
 }
 
 export async function publishLocation({ courier, order, lat, lng, accuracy }) {
