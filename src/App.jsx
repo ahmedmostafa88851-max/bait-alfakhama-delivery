@@ -1,8 +1,9 @@
 import { useCallback } from 'react'
 import { HashRouter, Routes, Route, NavLink, useLocation } from 'react-router-dom'
-import { LayoutDashboard, Bike, UtensilsCrossed, Radio, LogOut } from 'lucide-react'
+import { LayoutDashboard, Bike, Users, UtensilsCrossed, Radio, LogOut } from 'lucide-react'
 import AdminPage from './pages/AdminPage'
 import CourierPage from './pages/CourierPage'
+import TeamPage from './pages/TeamPage'
 import { setActiveGroupId } from './hooks/useDelivery'
 
 if (typeof document !== 'undefined') {
@@ -10,7 +11,6 @@ if (typeof document !== 'undefined') {
   document.documentElement.dir = 'rtl'
 }
 
-// قيمة افتراضية محلية مستقلة عن منصة Whacka لتشغيل لوحة الإدارة والمندوب مباشرة
 try {
   setActiveGroupId('bait-alfakhama-tabuk')
 } catch {
@@ -20,6 +20,7 @@ try {
 const TABS = [
   { to: '/', label: 'لوحة الإدارة', short: 'الإدارة', icon: LayoutDashboard },
   { to: '/courier', label: 'شاشة المندوب', short: 'المندوب', icon: Bike },
+  { to: '/team', label: 'إدارة الفريق', short: 'الفريق', icon: Users },
 ]
 
 function Brand({ block = false }) {
@@ -115,7 +116,7 @@ function Shell({ onResetSession }) {
             مزامنة لحظية مُتصلة
           </div>
           <p className="text-[10px] text-[#ece9e2]/35 mt-1 leading-relaxed">
-            لوحة الإدارة وشاشة المندوب على نفس مصدر البيانات المباشر.
+            لوحة الإدارة وصفحة الفريق وشاشة المندوب على نفس مصدر البيانات المباشر.
           </p>
           <button
             type="button"
@@ -132,6 +133,7 @@ function Shell({ onResetSession }) {
         <Routes>
           <Route path="/" element={<AdminPage />} />
           <Route path="/courier" element={<CourierPage />} />
+          <Route path="/team" element={<TeamPage />} />
           <Route path="*" element={<AdminPage />} />
         </Routes>
       </div>
@@ -158,4 +160,3 @@ export default function App() {
     </HashRouter>
   )
 }
- 
