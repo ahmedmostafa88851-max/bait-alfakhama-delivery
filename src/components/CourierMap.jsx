@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 
 /**
  * CourierMap — خريطة مناديب مخصّصة (Leaflet + OpenStreetMap)
- * علامات ذهبية عالية الوضوح، تحديث ناعم للمواقع بدون وميض،
- * وملاءمة تلقائية للإطار عند وصول مندوب جديد أو عند طلب التحديث.
+ * علامات سيارات للمناديب، ضغط مباشر على السيارة لفتح بيانات المندوب،
+ * وتحديث ناعم للمواقع بدون وميض.
  */
 
 const LEAFLET_CSS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
@@ -29,12 +29,12 @@ function ensureMapStyles() {
   const el = document.createElement('style')
   el.id = STYLE_ID
   el.textContent = `
-.bf-pin-wrap{background:none !important;border:0 !important}
-.bf-pin{position:relative;width:40px;height:48px;display:block;filter:drop-shadow(0 6px 10px rgba(0,0,0,.5))}
-.bf-pin__head{position:absolute;left:20px;top:19px;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:999px;display:grid;place-items:center;border:2px solid rgba(12,12,15,.92);background:linear-gradient(150deg,var(--pin-a),var(--pin-b));z-index:2}
-.bf-pin__tail{position:absolute;left:20px;top:30px;width:13px;height:13px;margin-left:-6.5px;transform:rotate(45deg);border-radius:2px;background:linear-gradient(150deg,var(--pin-a),var(--pin-b));z-index:1}
-.bf-pin__pulse{position:absolute;left:20px;top:19px;width:40px;height:40px;margin:-20px 0 0 -20px;border-radius:999px;background:rgba(74,222,128,.30);animation:bfPinPulse 2.2s ease-out infinite;z-index:0}
-@keyframes bfPinPulse{0%{transform:scale(.55);opacity:.9}100%{transform:scale(1.75);opacity:0}}
+.bf-car-wrap{background:none !important;border:0 !important}
+.bf-car{position:relative;width:44px;height:44px;display:grid;place-items:center;cursor:pointer;filter:drop-shadow(0 6px 12px rgba(0,0,0,.55));transition:transform .16s ease}
+.bf-car:hover{transform:scale(1.08)}
+.bf-car__body{position:relative;width:36px;height:36px;border-radius:12px;display:grid;place-items:center;border:2px solid rgba(12,12,15,.92);background:linear-gradient(155deg,var(--car-a),var(--car-b));z-index:2}
+.bf-car__pulse{position:absolute;inset:0;border-radius:14px;background:rgba(74,222,128,.28);animation:bfCarPulse 2.1s ease-out infinite;z-index:1}
+@keyframes bfCarPulse{0%{transform:scale(.82);opacity:.9}100%{transform:scale(1.45);opacity:0}}
 .bf-map-popup .leaflet-popup-content-wrapper{background:#141419;color:#ece9e2;border:1px solid rgba(212,175,55,.32);border-radius:14px;box-shadow:0 14px 34px rgba(0,0,0,.6)}
 .bf-map-popup .leaflet-popup-content{margin:10px 12px;font-family:inherit;line-height:1.5}
 .bf-map-popup .leaflet-popup-tip{background:#141419;border:1px solid rgba(212,175,55,.32);box-shadow:none}
@@ -42,7 +42,7 @@ function ensureMapStyles() {
 .bf-map-tip{background:#141419 !important;color:#ece9e2 !important;border:1px solid rgba(212,175,55,.3) !important;font-size:11px !important;border-radius:8px !important;box-shadow:0 8px 20px rgba(0,0,0,.5) !important;padding:5px 8px !important}
 .bf-map-tip:before{display:none !important}
 
-/* علامة المطعم/المطبخ — ثابتة، ذهبية ببنية داكنة، مميّزة عن علامات المناديب */
+/* علامة المطعم/المطبخ — ثابتة ومميّزة */
 .bf-rest-wrap{background:none !important;border:0 !important}
 .bf-rest{position:relative;width:46px;height:56px;display:block;filter:drop-shadow(0 7px 13px rgba(0,0,0,.58))}
 .bf-rest__head{position:absolute;left:23px;top:23px;width:42px;height:42px;margin:-21px 0 0 -21px;border-radius:13px;display:grid;place-items:center;border:2.5px solid #d4af37;background:linear-gradient(150deg,#2a2519,#0c0c0f);z-index:2}
@@ -66,7 +66,6 @@ function isValidLatLng(lat, lng) {
   return true
 }
 
-// مدة توقّف التتبّع التلقائي بعد أن يحرّك المستخدم الخريطة بنفسه
 const MANUAL_HOLD_MS = 12000
 
 function sameLatLng(a, b) {
@@ -74,7 +73,6 @@ function sameLatLng(a, b) {
   return Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7
 }
 
-// هل النقطة داخل الجزء المرئي من الخريطة؟ (يُستخدم لتحريك ناعم دون إزعاج)
 function isInView(map, lat, lng, ratio = 0.75) {
   try {
     const size = map.getSize()
@@ -87,19 +85,31 @@ function isInView(map, lat, lng, ratio = 0.75) {
   }
 }
 
-function buildIcon(L, m) {
+function buildCarIcon(L, m) {
   const fresh = !!m.fresh
-  const a = fresh ? '#f9e7ab' : '#a5a5ad'
-  const b = fresh ? '#d4af37' : '#5c5c66'
-  const pulse = fresh ? '<span class="bf-pin__pulse"></span>' : ''
-  const html = `<div class="bf-pin" style="--pin-a:${a};--pin-b:${b}">${pulse}<span class="bf-pin__tail"></span><span class="bf-pin__head"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#0c0c0f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h2"/><path d="M19 17h2"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/><path d="M9 17h6"/><path d="M5 17H3V9l3-4h8l4 6h3v6h-2"/></svg></span></div>`
+  const a = fresh ? '#86efac' : '#f2d06b'
+  const b = fresh ? '#22c55e' : '#c59b27'
+  const pulse = fresh ? '<span class="bf-car__pulse"></span>' : ''
+  const html = `
+    <div class="bf-car" style="--car-a:${a};--car-b:${b}">
+      ${pulse}
+      <span class="bf-car__body">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#0c0c0f" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/>
+          <circle cx="7" cy="17" r="2"/>
+          <path d="M9 17h6"/>
+          <circle cx="17" cy="17" r="2"/>
+        </svg>
+      </span>
+    </div>
+  `
   return L.divIcon({
     html,
-    className: 'bf-pin-wrap',
-    iconSize: [40, 48],
-    iconAnchor: [20, 42],
-    popupAnchor: [0, -40],
-    tooltipAnchor: [0, -38],
+    className: 'bf-car-wrap',
+    iconSize: [44, 44],
+    iconAnchor: [22, 22],
+    popupAnchor: [0, -20],
+    tooltipAnchor: [0, -18],
   })
 }
 
@@ -134,17 +144,20 @@ function popupHtml(m) {
         m.statusLabel,
       )}</div>`
     : ''
+  const phoneLine = m.phone && m.phone !== '—'
+    ? `<div style="font-size:11px;color:#e6cd7a;margin-top:4px" dir="ltr">${esc(m.phone)}</div>`
+    : ''
   const code = m.orderCode
     ? `<div style="font-size:11px;color:#b9b3a5;margin-top:3px">الطلب <span dir="ltr" style="color:#e6cd7a;font-weight:700">${esc(
         m.orderCode,
       )}</span></div>`
     : '<div style="font-size:11px;color:#8f8b80;margin-top:3px">بدون طلب مرتبط</div>'
   const age = m.ageText
-    ? `<div style="font-size:10px;color:#8f8b80;margin-top:7px">آخر تحديث موقع: ${esc(m.ageText)}</div>`
+    ? `<div style="font-size:10px;color:#8f8b80;margin-top:6px">الحالة: ${esc(m.ageText)}</div>`
     : ''
-  return `<div style="direction:rtl;text-align:right;min-width:168px"><div style="font-weight:700;font-size:13px;color:#f4f1e8">${esc(
+  return `<div style="direction:rtl;text-align:right;min-width:175px"><div style="font-weight:700;font-size:13px;color:#f4f1e8">${esc(
     m.name || 'مندوب',
-  )}</div>${code}${badge}${age}</div>`
+  )}</div>${phoneLine}${code}${badge}${age}</div>`
 }
 
 export default function CourierMap({
@@ -153,6 +166,7 @@ export default function CourierMap({
   center = [28.3835, 36.5662],
   zoom = 12,
   fitSignal = 0,
+  onSelectMarker = null,
   className = '',
   style = {},
 }) {
@@ -162,8 +176,13 @@ export default function CourierMap({
   const pinsRef = useRef(new Map())
   const restRef = useRef(null)
   const holdUntilRef = useRef(0)
+  const selectCbRef = useRef(onSelectMarker)
   const [L, setL] = useState(null)
   const [ready, setReady] = useState(false)
+
+  useEffect(() => {
+    selectCbRef.current = onSelectMarker
+  }, [onSelectMarker])
 
   useEffect(() => {
     ensureLeafletCSS()
@@ -179,7 +198,6 @@ export default function CourierMap({
     }
   }, [])
 
-  // تهيئة الخريطة مرة واحدة
   useEffect(() => {
     if (!L || !holderRef.current || mapRef.current) return
 
@@ -199,7 +217,6 @@ export default function CourierMap({
     mapRef.current = map
     setReady(true)
 
-    // تفاعل يدوي (سحب/تكبير) ⇒ إيقاف التتبّع التلقائي مؤقتاً كي لا تُنتزع الخريطة
     const holdView = () => {
       holdUntilRef.current = Date.now() + MANUAL_HOLD_MS
     }
@@ -243,7 +260,6 @@ export default function CourierMap({
     }
   }, [L]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ملاءمة الإطار على العلامات النشطة — يدوية فقط عند الطلب أو وصول مندوب جديد
   function fitToPins() {
     const map = mapRef.current
     if (!map || !L) return
@@ -256,14 +272,13 @@ export default function CourierMap({
         /* ignore */
       }
     })
-    // لا يوجد مندوب نشط ⇒ يُؤطَّر على المطعم ليبقى مرجعاً مرئياً دائماً
     if (!pts.length) {
       const r = restRef.current
       const rl = r ? Number(r.lat) : NaN
       const rg = r ? Number(r.lng) : NaN
       if (isValidLatLng(rl, rg)) {
         try {
-          map.setView([rl, rg], 15, { animate: true })
+          map.setView([rl, rg], 14, { animate: true })
         } catch {
           /* ignore */
         }
@@ -272,16 +287,15 @@ export default function CourierMap({
     }
     try {
       if (pts.length === 1) {
-        map.setView(pts[0], 15, { animate: true })
+        map.setView(pts[0], 14, { animate: true })
       } else {
-        map.fitBounds(L.latLngBounds(pts).pad(0.3), { maxZoom: 15, animate: true })
+        map.fitBounds(L.latLngBounds(pts).pad(0.28), { maxZoom: 14, animate: true })
       }
     } catch {
       /* ignore */
     }
   }
 
-  // إنشاء/تحريك العلامات بدون مسح الطبقة (حركة ناعمة بلا وميض)
   useEffect(() => {
     if (!L || !ready || !mapRef.current || !layerRef.current) return
 
@@ -292,7 +306,6 @@ export default function CourierMap({
     let addedNew = false
     let followTo = null
 
-    // منطقة قريبة من مركز الخريطة لا تستدعي تحريكاً — المندوب يتحرك داخلها بسلاسة
     const mayFollow = () => Date.now() > holdUntilRef.current
 
     markers.forEach((m) => {
@@ -305,18 +318,15 @@ export default function CourierMap({
 
       const existing = pins.get(key)
       if (existing) {
-        // ١) تحديث الإحداثيات فوراً (حركة ناعمة بلا وميض وبلا إعادة رسم الطبقة)
         existing.setLatLng([lat, lng])
-        // ٢) تحديث البطاقة والنص المصاحب (الحالة من orders + وقت آخر تحديث) فوراً
         existing.setPopupContent(popupHtml(m))
         existing.setTooltipContent(tooltipText(m))
-        existing.setZIndexOffset(m.fresh ? 900 : 0)
+        existing.setZIndexOffset(m.fresh ? 900 : 200)
         if (existing._bfFresh !== !!m.fresh) {
-          existing.setIcon(buildIcon(L, m))
+          existing.setIcon(buildCarIcon(L, m))
           existing._bfFresh = !!m.fresh
         }
 
-        // ٣) وصول تحديث موقع جديد لطلب نشط ⇒ تحريك ناعم للخريطة عند الحاجة
         const at = String(m.at || '')
         const moved = !sameLatLng(existing._bfLatLng, [lat, lng])
         const isNewReading = !!at && at !== existing._bfAt
@@ -329,7 +339,7 @@ export default function CourierMap({
         }
       } else {
         const pin = L.marker([lat, lng], {
-          icon: buildIcon(L, m),
+          icon: buildCarIcon(L, m),
           riseOnHover: true,
           keyboard: false,
           title: `${m.name || 'مندوب'}${m.orderCode ? ` — ${m.orderCode}` : ''}`,
@@ -344,19 +354,23 @@ export default function CourierMap({
         pin.bindTooltip(tooltipText(m), {
           className: 'bf-map-tip',
           direction: 'rtl',
-          offset: [0, -34],
+          offset: [0, -18],
           opacity: 0.96,
+        })
+        pin.on('click', () => {
+          if (typeof selectCbRef.current === 'function') {
+            selectCbRef.current(m)
+          }
         })
         pin.addTo(layer)
         pin._bfAt = String(m.at || '')
         pin._bfLatLng = [lat, lng]
-        pin.setZIndexOffset(m.fresh ? 900 : 0)
+        pin.setZIndexOffset(m.fresh ? 900 : 200)
         pins.set(key, pin)
         addedNew = true
       }
     })
 
-    // إزالة العلامات التي لم تعد نشطة (طلب مُسلّم أو موقع انقطاع)
     pins.forEach((pin, key) => {
       if (!wanted.has(key)) {
         try {
@@ -369,7 +383,6 @@ export default function CourierMap({
     })
 
     if (followTo && map) {
-      // panTo لا يغيّر التكبير — يبقى تحكّم المستخدم بالتكبير كما هو
       try {
         map.panTo(followTo, { animate: true, duration: 0.75 })
       } catch {
@@ -383,7 +396,6 @@ export default function CourierMap({
     }
   }, [L, ready, markers]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // علامة المطعم/المطبخ — ثابتة لا تختفي مع تحديثات المواقع ولا تُحسب في عدّاد المناديب
   useEffect(() => {
     if (!L || !ready || !mapRef.current || !layerRef.current) return
     const map = mapRef.current
@@ -435,22 +447,19 @@ export default function CourierMap({
       offset: [0, -40],
       opacity: 0.96,
     })
-    // يبقى أسفل علامات المناديب الحيّة كي لا يحجبها
     marker.setZIndexOffset(-500)
     marker.addTo(layer)
     restRef.current = marker
 
-    // عند أول ظهور وبلا مناديب نشطين ⇒ اجعل المطعم هو مركز الخريطة
     if (pinsRef.current.size === 0) {
       try {
-        map.setView([lat, lng], 15, { animate: true })
+        map.setView([lat, lng], 14, { animate: true })
       } catch {
         /* ignore */
       }
     }
   }, [L, ready, restaurant && restaurant.lat, restaurant && restaurant.lng, restaurant && restaurant.name]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // زر «تحديث» ⇒ إعادة ملاءمة الإطار فوراً (مع إلغاء توقّف التتبّع)
   useEffect(() => {
     if (!ready || !fitSignal) return
     holdUntilRef.current = 0
@@ -460,9 +469,10 @@ export default function CourierMap({
 
   const mapStyle = {
     width: '100%',
-    height: '300px',
+    height: '310px',
     ...style,
   }
 
   return <div ref={holderRef} className={className} style={mapStyle} />
 }
+ 
