@@ -1,10 +1,9 @@
 import { Link, useLocation } from 'react-router-dom'
-import { LayoutDashboard, Bike } from 'lucide-react'
+import { LayoutDashboard, Bike, Users } from 'lucide-react'
 
-// Instant switcher between the two screens — same data layer, same live rows,
-// nothing is lost when you hop from one to the other.
 const SCREENS = [
   { to: '/', label: 'لوحة الإدارة', short: 'الإدارة', icon: LayoutDashboard },
+  { to: '/team', label: 'إدارة الفريق', short: 'الفريق', icon: Users },
   { to: '/courier', label: 'شاشة المندوب', short: 'المندوب', icon: Bike },
 ]
 
@@ -13,7 +12,7 @@ export default function ScreenSwitch({ full = false, className = '' }) {
   return (
     <div
       role="tablist"
-      aria-label="التبديل بين لوحة الإدارة وشاشة المندوب"
+      aria-label="التبديل بين لوحة الإدارة وصفحة الفريق وشاشة المندوب"
       className={`inline-flex items-center gap-1 rounded-full p-1 bg-white/[0.05] border border-white/10 ${
         full ? 'w-full' : ''
       } ${className}`}
