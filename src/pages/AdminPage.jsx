@@ -19,6 +19,9 @@ import {
   Pencil,
   Copy,
   Check,
+  Users,
+  Search,
+  Power,
 } from 'lucide-react'
 import {
   useCouriers,
@@ -26,6 +29,8 @@ import {
   createOrder,
   clearOrders,
   removeOrder,
+  toggleCourierActive,
+  removeCourier,
   isDeliveredToday,
   isCash,
   paymentLabel,
@@ -52,6 +57,8 @@ export default function AdminPage() {
   const { data: orders, loading: ordersLoading, refetch: refetchOrders, error: ordersError, stale } = useOrders()
   const { data: couriers, loading: couriersLoading, refetch: refetchCouriers } = useCouriers()
 
+  const activeCouriers = useMemo(() => couriers.filter((c) => c.active !== false), [couriers])
+
   const [form, setForm] = useState({
     courierId: '',
     customer: '',
@@ -69,11 +76,20 @@ export default function AdminPage() {
   const [statusFilter, setStatusFilter] = useState('all')
   const [editorCourier, setEditorCourier] = useState(null)
 
+  const [teamSearch, setTeamSearch] = useState('')
+  const [teamFilter, setTeamFilter] = useState('all')
+  const [teamBusyId, setTeamBusyId] = useState(null)
+
   useEffect(() => {
-    if (!form.courierId && couriers.length > 0) {
-      setForm((f) => ({ ...f, courierId: couriers[0].id }))
+    if (activeCouriers.length === 0) {
+      if (form.courierId) setForm((f) => ({ ...f, courierId: '' }))
+      return
     }
-  }, [couriers, form.courierId])
+    const existsInActive = activeCouriers.some((c) => c.id === form.courierId)
+    if (!form.courierId || !existsInActive) {
+      setForm((f) => ({ ...f, courierId: activeCouriers[0].id }))
+    }
+  }, [activeCouriers, form.courierId])
 
   useEffect(() => {
     if (!notice) return
@@ -112,11 +128,34 @@ export default function AdminPage() {
     const today = orders.filter(isDeliveredToday)
     return couriers.map((c) => {
       const rows = today.filter((o) => o.courierId === c.id)
+      const activeCount = orders.filter(
+        (o) => o.courierId === c.id && ['assigned', 'accepted', 'picked', 'on_the_way'].includes(o.status),
+      ).length
       const cash = rows.filter(isCash).reduce((s, o) => s + (Number(o.amount) || 0), 0)
       const digital = rows.filter((o) => !isCash(o)).reduce((s, o) => s + (Number(o.amount) || 0), 0)
-      return { courier: c, count: rows.length, cash, digital, total: cash + digital }
+      return {
+        courier: c,
+        active: c.active !== false,
+        activeCount,
+        count: rows.length,
+        cash,
+        digital,
+        total: cash + digital,
+      }
     })
   }, [orders, couriers])
+
+  const filteredTeam = useMemo(() => {
+    const q = teamSearch.trim().toLowerCase()
+    return ledger.filter((item) => {
+      if (teamFilter === 'active' && !item.active) return false
+      if (teamFilter === 'inactive' && item.active) return false
+      if (!q) return true
+      const nameMatch = String(item.courier.name || '').toLowerCase().includes(q)
+      const phoneMatch = String(item.courier.phone || '').toLowerCase().includes(q)
+      return nameMatch || phoneMatch
+    })
+  }, [ledger, teamSearch, teamFilter])
 
   const filtered = useMemo(() => {
     return orders.filter((o) => {
@@ -130,11 +169,11 @@ export default function AdminPage() {
 
   async function submit(e) {
     e.preventDefault()
-    const courier = couriers.find((c) => c.id === form.courierId)
+    const courier = activeCouriers.find((c) => c.id === form.courierId)
     const customer = form.customer.trim()
     const phone = toLatinDigits(form.phone).replace(/[^\d+]/g, '')
     const amount = Number(toLatinDigits(form.amount))
-    if (!courier) return setNotice({ type: 'error', text: 'اختر المندوب أولاً.' })
+    if (!courier) return setNotice({ type: 'error', text: 'اختر مندوباً نشطاً أولاً.' })
     if (!customer) return setNotice({ type: 'error', text: 'اكتب اسم العميل.' })
     if (!phone) return setNotice({ type: 'error', text: 'اكتب رقم جوال العميل.' })
     if (!Number.isFinite(amount) || amount <= 0) return setNotice({ type: 'error', text: 'أدخل مبلغاً صحيحاً.' })
@@ -162,6 +201,52 @@ export default function AdminPage() {
       })
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function onToggleCourier(item) {
+    setTeamBusyId(item.courier.id)
+    try {
+      const nextActive = await toggleCourierActive(item.courier)
+      await refetchCouriers()
+      setNotice({
+        type: 'ok',
+        text: nextActive
+          ? `تم تفعيل المندوب ${item.courier.name} وإتاحته للإسناد.`
+          : `تم إيقاف المندوب ${item.courier.name} مؤقتاً.`,
+      })
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: 'تعذّر تغيير حالة المندوب — رسالة الخطأ الفعلية:',
+        detail: supabaseErrorText(err) || String(err),
+      })
+    } finally {
+      setTeamBusyId(null)
+    }
+  }
+
+  async function onDeleteCourier(item) {
+    if (item.activeCount > 0) {
+      return setNotice({
+        type: 'error',
+        text: `لا يمكن حذف ${item.courier.name} لوجود ${item.activeCount} طلب نشط مسند إليه حالياً.`,
+      })
+    }
+    setTeamBusyId(item.courier.id)
+    try {
+      await removeCourier(item.courier.id)
+      if (courierFilter === item.courier.id) setCourierFilter('all')
+      await refetchCouriers()
+      setNotice({ type: 'ok', text: `تم حذف المندوب ${item.courier.name}.` })
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: 'تعذّر حذف المندوب — رسالة الخطأ الفعلية:',
+        detail: supabaseErrorText(err) || String(err),
+      })
+    } finally {
+      setTeamBusyId(null)
     }
   }
 
@@ -221,7 +306,7 @@ export default function AdminPage() {
                 مطاعم ومطابخ بيت الفخامة
               </h1>
               <p className="text-[10.5px] md:text-xs text-[#ece9e2]/45 mt-0.5">
-                إسناد الطلبات • متابعة المناديب • تصفية العهدة (تبوك)
+                إسناد الطلبات • إدارة الفريق والمناديب • تصفية العهدة (تبوك)
               </p>
             </div>
             <div className="hidden md:flex items-center gap-2 shrink-0">
@@ -338,19 +423,18 @@ export default function AdminPage() {
             />
             <form onSubmit={submit} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="sm:col-span-2">
-                <label className="label">المندوب</label>
+                <label className="label">المندوب النشط</label>
                 <select className="field" value={form.courierId} onChange={set('courierId')}>
-                  {couriers.length === 0 ? <option value="">لا يوجد مناديب بعد</option> : null}
-                  {couriers.map((c) => (
+                  {activeCouriers.length === 0 ? <option value="">لا يوجد مناديب نشطون حالياً</option> : null}
+                  {activeCouriers.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.name}
+                      {c.name} {c.phone ? `(${c.phone})` : ''}
                     </option>
                   ))}
                 </select>
-                {couriers.length === 0 ? (
+                {activeCouriers.length === 0 ? (
                   <p className="text-[10.5px] text-[#ffb547]/80 mt-1 leading-relaxed">
-                    لا يوجد مناديب بعد — أضِف مندوباً من شاشة المندوب، وأضِفه كعضو في الفريق من «إدارة الفريق»
-                    ليستطيع تسجيل الدخول.
+                    لا يوجد مناديب نشطون — أضف مندوباً أو فعّل مندوباً متوقفاً من قسم «إدارة الفريق والمناديب».
                   </p>
                 ) : null}
               </div>
@@ -410,7 +494,7 @@ export default function AdminPage() {
               </div>
 
               <div className="sm:col-span-2 pt-0.5">
-                <button type="submit" className="btn btn-gold w-full" disabled={saving || couriers.length === 0}>
+                <button type="submit" className="btn btn-gold w-full" disabled={saving || activeCouriers.length === 0}>
                   <Send size={16} />
                   {saving ? 'جارٍ الإرسال…' : 'إرسال وإسناد الطلب للمندوب'}
                 </button>
@@ -436,7 +520,7 @@ export default function AdminPage() {
             {ledger.length === 0 ? (
               <p className="text-xs text-[#ece9e2]/40 py-6 text-center">لا يوجد مناديب بعد.</p>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2 max-h-[360px] overflow-y-auto pr-0.5">
                 {ledger.map((row) => (
                   <div key={row.courier.id} className="card-soft p-3">
                     <div className="flex items-center justify-between gap-2 mb-2">
@@ -444,7 +528,12 @@ export default function AdminPage() {
                         <span className="w-7 h-7 rounded-lg grid place-items-center bg-[#d4af37]/12 text-[#e6cd7a] shrink-0">
                           <User size={14} />
                         </span>
-                        <span className="text-[13px] font-semibold text-[#f2efe6] truncate">{row.courier.name}</span>
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-semibold text-[#f2efe6] truncate">{row.courier.name}</div>
+                          <div className="text-[9.5px] text-[#ece9e2]/45">
+                            {row.active ? 'نشط' : 'متوقف مؤقتاً'}
+                          </div>
+                        </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span className="text-[10px] text-[#ece9e2]/45 whitespace-nowrap tnum">
@@ -490,6 +579,151 @@ export default function AdminPage() {
             </div>
           </section>
         </div>
+
+        <section className="card p-4 md:p-5 mt-4 md:mt-5">
+          <SectionHeading
+            title="إدارة الفريق والمناديب"
+            subtitle={`إجمالي ${couriers.length} • نشط ${activeCouriers.length} • متوقف ${
+              couriers.length - activeCouriers.length
+            }`}
+            icon={Users}
+            action={
+              <button
+                onClick={() => setEditorCourier({})}
+                className="btn btn-gold !px-3 !py-1.5 !min-h-0 !text-[11.5px]"
+              >
+                <UserPlus size={14} />
+                إضافة مندوب
+              </button>
+            }
+          />
+
+          <div className="flex flex-col sm:flex-row gap-2.5 mb-4">
+            <div className="relative flex-1">
+              <Search
+                size={14}
+                className="text-[#ece9e2]/40 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              />
+              <input
+                className="field !pr-9 !min-h-[40px] !py-1.5 !text-[12.5px]"
+                value={teamSearch}
+                onChange={(e) => setTeamSearch(e.target.value)}
+                placeholder="ابحث باسم المندوب أو رقم الجوال…"
+              />
+            </div>
+            <div className="flex gap-1.5 shrink-0">
+              <FilterChip active={teamFilter === 'all'} onClick={() => setTeamFilter('all')}>
+                الكل ({couriers.length})
+              </FilterChip>
+              <FilterChip active={teamFilter === 'active'} onClick={() => setTeamFilter('active')}>
+                نشط ({activeCouriers.length})
+              </FilterChip>
+              <FilterChip active={teamFilter === 'inactive'} onClick={() => setTeamFilter('inactive')}>
+                متوقف ({couriers.length - activeCouriers.length})
+              </FilterChip>
+            </div>
+          </div>
+
+          {filteredTeam.length === 0 ? (
+            <div className="card-soft p-7 text-center text-xs text-[#ece9e2]/45">
+              لا يوجد مناديب مطابقون للبحث أو الفلتر الحالي.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {filteredTeam.map((item) => {
+                const busy = teamBusyId === item.courier.id
+                return (
+                  <div key={item.courier.id} className="card-soft p-3.5 flex flex-col justify-between gap-3">
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-[14px] font-bold text-[#f4f1e8] truncate">
+                              {item.courier.name}
+                            </span>
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold border"
+                              style={
+                                item.active
+                                  ? {
+                                      color: '#4ade80',
+                                      backgroundColor: 'rgba(34,197,94,0.12)',
+                                      borderColor: 'rgba(34,197,94,0.35)',
+                                    }
+                                  : {
+                                      color: '#ffb547',
+                                      backgroundColor: 'rgba(245,158,11,0.12)',
+                                      borderColor: 'rgba(245,158,11,0.35)',
+                                    }
+                              }
+                            >
+                              <span
+                                className="w-1.5 h-1.5 rounded-full"
+                                style={{ backgroundColor: item.active ? '#4ade80' : '#ffb547' }}
+                              />
+                              {item.active ? 'نشط' : 'متوقف'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-[#ece9e2]/50 mt-1 tnum" dir="ltr">
+                            {item.courier.phone || 'بدون رقم جوال'}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            onClick={() => setEditorCourier(item.courier)}
+                            disabled={busy}
+                            className="w-8 h-8 grid place-items-center rounded-lg bg-white/5 border border-white/10 text-[#e6cd7a] hover:bg-white/10"
+                            aria-label={`تعديل ${item.courier.name}`}
+                          >
+                            <Pencil size={13} />
+                          </button>
+                          <button
+                            onClick={() => onDeleteCourier(item)}
+                            disabled={busy}
+                            className="w-8 h-8 grid place-items-center rounded-lg bg-[#ef4444]/10 border border-[#ef4444]/25 text-[#ff8b8b] hover:bg-[#ef4444]/20"
+                            aria-label={`حذف ${item.courier.name}`}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5 mt-3 text-center">
+                        <div className="rounded-lg bg-white/3 border border-white/8 py-1.5 px-1">
+                          <div className="text-[9.5px] text-[#ece9e2]/45">نشط الآن</div>
+                          <div className="text-[12px] font-bold text-[#6aa9ff] tnum mt-0.5">{item.activeCount}</div>
+                        </div>
+                        <div className="rounded-lg bg-white/3 border border-white/8 py-1.5 px-1">
+                          <div className="text-[9.5px] text-[#ece9e2]/45">مسلّم اليوم</div>
+                          <div className="text-[12px] font-bold text-[#4ade80] tnum mt-0.5">{item.count}</div>
+                        </div>
+                        <div className="rounded-lg bg-white/3 border border-white/8 py-1.5 px-1">
+                          <div className="text-[9.5px] text-[#ece9e2]/45">عهدة اليوم</div>
+                          <div className="text-[11px] font-bold text-[#e6cd7a] tnum mt-0.5" dir="ltr">
+                            {money(item.total)}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onToggleCourier(item)}
+                      disabled={busy}
+                      className={`btn w-full !min-h-[38px] !py-1.5 !text-[11.5px] font-semibold ${
+                        item.active ? 'btn-ghost' : 'btn-outline-gold'
+                      }`}
+                    >
+                      <Power size={13} />
+                      {busy ? 'جارٍ التحديث…' : item.active ? 'إيقاف مؤقت' : 'تفعيل المندوب'}
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </section>
 
         <div className="mt-4 md:mt-5">
           <LiveMapCard />
@@ -584,6 +818,7 @@ export default function AdminPage() {
 function FilterChip({ active, onClick, children, color }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold border transition ${
         active
@@ -712,3 +947,4 @@ function CopyDetail({ text }) {
     </button>
   )
 }
+ 
