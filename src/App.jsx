@@ -10,6 +10,7 @@ import {
   BellRing,
   Volume2,
   X,
+  Lock,
 } from 'lucide-react'
 import AdminPage from './pages/AdminPage'
 import CourierPage from './pages/CourierPage'
@@ -23,6 +24,11 @@ import {
   previewToneNow,
 } from './hooks/useDelivery'
 
+// غيّر رمز دخول الإدارة والفريق من هنا وقت ما تحب
+const ADMIN_PIN = '1234'
+const ROLE_STORAGE_KEY = 'siraj_portal_role'
+const ADMIN_UNLOCK_KEY = 'siraj_admin_unlocked'
+
 if (typeof document !== 'undefined') {
   document.documentElement.lang = 'ar'
   document.documentElement.dir = 'rtl'
@@ -34,11 +40,24 @@ try {
   /* ignore */
 }
 
-const TABS = [
-  { to: '/', label: 'لوحة الإدارة', short: 'الإدارة', icon: LayoutDashboard },
-  { to: '/courier', label: 'شاشة المندوب', short: 'المندوب', icon: Bike },
-  { to: '/team', label: 'إدارة الفريق', short: 'الفريق', icon: Users },
-]
+function getInitialRole() {
+  try {
+    const hash = window.location.hash || ''
+    if (hash.includes('role=courier') || hash.includes('/courier')) {
+      window.localStorage.setItem(ROLE_STORAGE_KEY, 'courier')
+      return 'courier'
+    }
+    if (hash.includes('role=admin')) {
+      window.localStorage.setItem(ROLE_STORAGE_KEY, 'admin')
+      return 'admin'
+    }
+    const saved = window.localStorage.getItem(ROLE_STORAGE_KEY)
+    if (saved === 'courier' || saved === 'admin') return saved
+  } catch {
+    /* ignore */
+  }
+  return 'admin'
+}
 
 function Brand({ block = false }) {
   return (
@@ -60,10 +79,84 @@ function Brand({ block = false }) {
   )
 }
 
-function NavItems({ onUserInteract }) {
+function AdminLockScreen({ onUnlock, onSwitchToCourier }) {
+  const [pin, setPin] = useState('')
+  const [error, setError] = useState('')
+
+  const handleSubmit = (e) => {
+    e.preventDefault()
+    if (pin.trim() === ADMIN_PIN) {
+      setError('')
+      try {
+        window.sessionStorage.setItem(ADMIN_UNLOCK_KEY, '1')
+      } catch {
+        /* ignore */
+      }
+      onUnlock()
+    } else {
+      setError('رمز الدخول غير صحيح')
+    }
+  }
+
+  return (
+    <div className="h-full flex items-center justify-center p-4">
+      <form
+        onSubmit={handleSubmit}
+        className="w-full max-w-sm rounded-2xl border border-[#d4af37]/30 bg-[#12110e]/95 p-6 shadow-2xl text-right space-y-4"
+      >
+        <div className="flex items-center gap-3">
+          <span className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/35 grid place-items-center text-[#e6cd7a]">
+            <Lock size={18} />
+          </span>
+          <div>
+            <h2 className="text-base font-bold text-[#f4f1e8]">دخول الإدارة والفريق</h2>
+            <p className="text-xs text-[#ece9e2]/60">أدخل رمز المرور لفتح لوحة التحكم</p>
+          </div>
+        </div>
+
+        <input
+          type="password"
+          inputMode="numeric"
+          value={pin}
+          onChange={(e) => setPin(e.target.value)}
+          placeholder="أدخل رمز الإدارة"
+          className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-[#f4f1e8] outline-none focus:border-[#d4af37]"
+        />
+
+        {error && <p className="text-xs text-[#ff9b9b] font-semibold">{error}</p>}
+
+        <button
+          type="submit"
+          className="w-full rounded-xl bg-[#d4af37] py-2.5 text-sm font-bold text-[#17140a] hover:opacity-95 transition"
+        >
+          فتح لوحة الإدارة
+        </button>
+
+        <button
+          type="button"
+          onClick={onSwitchToCourier}
+          className="w-full rounded-xl border border-white/10 py-2 text-xs text-[#ece9e2]/75 hover:bg-white/5 transition"
+        >
+          الانتقال إلى شاشة المندوب فقط
+        </button>
+      </form>
+    </div>
+  )
+}
+
+function NavItems({ role, onUserInteract }) {
+  const tabs =
+    role === 'courier'
+      ? [{ to: '/courier', label: 'شاشة المندوب', short: 'المندوب', icon: Bike }]
+      : [
+          { to: '/', label: 'لوحة الإدارة', short: 'الإدارة', icon: LayoutDashboard },
+          { to: '/courier', label: 'شاشة المندوب', short: 'المندوب', icon: Bike },
+          { to: '/team', label: 'إدارة الفريق', short: 'الفريق', icon: Users },
+        ]
+
   return (
     <nav className="flex flex-col gap-1.5" onClick={onUserInteract}>
-      {TABS.map((t) => (
+      {tabs.map((t) => (
         <NavLink
           key={t.to}
           to={t.to}
@@ -84,15 +177,24 @@ function NavItems({ onUserInteract }) {
   )
 }
 
-function MobileNav({ onUserInteract }) {
+function MobileNav({ role, onUserInteract }) {
   const { pathname } = useLocation()
+  const tabs =
+    role === 'courier'
+      ? [{ to: '/courier', label: 'شاشة المندوب', short: 'المندوب', icon: Bike }]
+      : [
+          { to: '/', label: 'لوحة الإدارة', short: 'الإدارة', icon: LayoutDashboard },
+          { to: '/courier', label: 'شاشة المندوب', short: 'المندوب', icon: Bike },
+          { to: '/team', label: 'إدارة الفريق', short: 'الفريق', icon: Users },
+        ]
+
   return (
     <nav
       onClick={onUserInteract}
       className="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-white/8 bg-[#0b0b0e]/95 backdrop-blur-lg pb-[env(safe-area-inset-bottom,0px)]"
     >
       <div className="flex items-stretch">
-        {TABS.map((t) => {
+        {tabs.map((t) => {
           const active = t.to === '/' ? pathname === '/' : pathname.startsWith(t.to)
           return (
             <NavLink
@@ -122,9 +224,37 @@ function MobileNav({ onUserInteract }) {
 
 function Shell({ onResetSession }) {
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const [role, setRole] = useState(getInitialRole)
+  const [adminUnlocked, setAdminUnlocked] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(ADMIN_UNLOCK_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+
   const { data: orders } = useOrders({ autoAssign: true })
   const { tone } = useOfficialTone()
   const [soundUnlocked, setSoundUnlocked] = useState(false)
+
+  useEffect(() => {
+    if (role === 'courier' && pathname !== '/courier') {
+      navigate('/courier', { replace: true })
+    }
+  }, [role, pathname, navigate])
+
+  const handleSwitchToCourier = useCallback(() => {
+    try {
+      window.localStorage.setItem(ROLE_STORAGE_KEY, 'courier')
+      window.sessionStorage.removeItem(ADMIN_UNLOCK_KEY)
+    } catch {
+      /* ignore */
+    }
+    setAdminUnlocked(false)
+    setRole('courier')
+    navigate('/courier', { replace: true })
+  }, [navigate])
 
   const handleUnlockSound = useCallback(() => {
     unlockAdminAlert(tone)
@@ -152,9 +282,11 @@ function Shell({ onResetSession }) {
   }, [soundUnlocked])
 
   const { lastAlertOrder, clearAlert } = useNewOrderAlert(orders, {
-    enabled: true,
+    enabled: role !== 'courier',
     tone,
   })
+
+  const requiresAdminPin = role !== 'courier' && !adminUnlocked
 
   return (
     <div
@@ -164,7 +296,7 @@ function Shell({ onResetSession }) {
       className="h-full flex atmosphere relative"
       style={{ backgroundColor: '#0c0c0f' }}
     >
-      {lastAlertOrder && (
+      {lastAlertOrder && role !== 'courier' && (
         <div className="fixed top-3 left-3 right-3 z-50 mx-auto max-w-xl rounded-2xl border border-[#d4af37]/50 bg-[#15130d]/95 px-4 py-3 shadow-2xl backdrop-blur-xl flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0 text-right">
             <span className="w-10 h-10 rounded-xl bg-[#d4af37]/20 border border-[#d4af37]/40 grid place-items-center shrink-0">
@@ -232,7 +364,7 @@ function Shell({ onResetSession }) {
           <Brand />
         </div>
         <div className="p-3 flex-1">
-          <NavItems onUserInteract={handleUnlockSound} />
+          <NavItems role={role} onUserInteract={handleUnlockSound} />
         </div>
         <div className="px-5 py-4 border-t border-white/6">
           <div className="flex items-center gap-2 text-[11px] text-[#4ade80]">
@@ -240,7 +372,9 @@ function Shell({ onResetSession }) {
             مزامنة لحظية مُتصلة
           </div>
           <p className="text-[10px] text-[#ece9e2]/35 mt-1 leading-relaxed">
-            لوحة الإدارة وصفحة الفريق وشاشة المندوب على نفس مصدر البيانات المباشر.
+            {role === 'courier'
+              ? 'وضع شاشة المندوب فقط.'
+              : 'لوحة الإدارة وصفحة الفريق وشاشة المندوب على نفس مصدر البيانات المباشر.'}
           </p>
           <button
             type="button"
@@ -254,15 +388,27 @@ function Shell({ onResetSession }) {
       </aside>
 
       <div className="flex-1 min-w-0 h-full overflow-hidden">
-        <Routes>
-          <Route path="/" element={<AdminPage />} />
-          <Route path="/courier" element={<CourierPage />} />
-          <Route path="/team" element={<TeamPage />} />
-          <Route path="*" element={<AdminPage />} />
-        </Routes>
+        {requiresAdminPin ? (
+          <AdminLockScreen
+            onUnlock={() => setAdminUnlocked(true)}
+            onSwitchToCourier={handleSwitchToCourier}
+          />
+        ) : role === 'courier' ? (
+          <Routes>
+            <Route path="/courier" element={<CourierPage />} />
+            <Route path="*" element={<CourierPage />} />
+          </Routes>
+        ) : (
+          <Routes>
+            <Route path="/" element={<AdminPage />} />
+            <Route path="/courier" element={<CourierPage />} />
+            <Route path="/team" element={<TeamPage />} />
+            <Route path="*" element={<AdminPage />} />
+          </Routes>
+        )}
       </div>
 
-      <MobileNav onUserInteract={handleUnlockSound} />
+      <MobileNav role={role} onUserInteract={handleUnlockSound} />
     </div>
   )
 }
