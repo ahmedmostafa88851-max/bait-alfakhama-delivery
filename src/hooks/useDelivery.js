@@ -88,6 +88,7 @@ export function coordOf(value, limit) {
 
 const CREDS_STORAGE_KEY = 'siraj.courier.creds.v1'
 const RR_INDEX_KEY = 'bf.auto.assign.rr.idx.v1'
+const ADMIN_TONE_KEY = 'bf.admin.custom.tone.v1'
 
 function readSavedCreds() {
   try {
@@ -1038,6 +1039,59 @@ export const DEFAULT_OFFICIAL_TONE = {
   name: DEFAULT_TONE_NAME,
 }
 
+export function readAdminCustomTone() {
+  try {
+    const raw = localStorage.getItem(ADMIN_TONE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+    if (parsed.kind === 'file' && parsed.url) {
+      return {
+        kind: 'file',
+        toneId: '',
+        url: String(parsed.url),
+        name: String(parsed.name || 'نغمة الإدارة').trim() || 'نغمة الإدارة',
+      }
+    }
+    const id = TONE_IDS.includes(parsed.toneId) ? parsed.toneId : 'classic'
+    return {
+      kind: 'builtin',
+      toneId: id,
+      url: '',
+      name: String(parsed.name || 'نغمة الإدارة').trim() || 'نغمة الإدارة',
+    }
+  } catch {
+    return null
+  }
+}
+
+export function saveAdminCustomTone(nextTone) {
+  try {
+    if (!nextTone) {
+      localStorage.removeItem(ADMIN_TONE_KEY)
+      return null
+    }
+    const payload =
+      nextTone.kind === 'file' && nextTone.url
+        ? {
+            kind: 'file',
+            toneId: '',
+            url: String(nextTone.url),
+            name: String(nextTone.name || 'نغمة الإدارة').trim() || 'نغمة الإدارة',
+          }
+        : {
+            kind: 'builtin',
+            toneId: TONE_IDS.includes(nextTone.toneId) ? nextTone.toneId : 'classic',
+            url: '',
+            name: String(nextTone.name || 'نغمة الإدارة').trim() || 'نغمة الإدارة',
+          }
+    localStorage.setItem(ADMIN_TONE_KEY, JSON.stringify(payload))
+    return payload
+  } catch {
+    return nextTone
+  }
+}
+
 function officialToneOpts() {
   if (!ACTIVE_GROUP) throw new Error('group-not-ready')
   return { groupId: ACTIVE_GROUP, visibleTo: 'group', writableBy: 'admins' }
@@ -1173,7 +1227,7 @@ export function unlockAdminAlert(tone) {
   } catch {
     /* ignore */
   }
-  previewToneNow(tone || DEFAULT_OFFICIAL_TONE)
+  previewToneNow(tone || readAdminCustomTone() || DEFAULT_OFFICIAL_TONE)
 }
 
 export function useNewOrderAlert(orders, { enabled = true, tone } = {}) {
@@ -1197,7 +1251,7 @@ export function useNewOrderAlert(orders, { enabled = true, tone } = {}) {
     const latest = freshOrders[0]
     setLastAlertOrder(latest)
     triggerAlertVibration()
-    previewToneNow(tone || DEFAULT_OFFICIAL_TONE)
+    previewToneNow(readAdminCustomTone() || tone || DEFAULT_OFFICIAL_TONE)
     showBrowserAlertNotification(
       `بيت الفخامة — طلب جديد ${latest.code || ''}`.trim(),
       `العميل: ${latest.customer || 'عميل'} • ${latest.area || ''}`,
@@ -1396,4 +1450,3 @@ export function useBellEngine({ armed, shouldRing, muted, tone }) {
     preview: (t) => previewToneNow(t || toneRef.current),
   }
 }
- 
