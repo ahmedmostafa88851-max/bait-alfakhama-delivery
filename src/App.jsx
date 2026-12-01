@@ -19,6 +19,7 @@ import CourierPage from './pages/CourierPage'
 import TeamPage from './pages/TeamPage'
 import {
   setActiveGroupId,
+  useCouriers,
   useOrders,
   useOfficialTone,
   useNewOrderAlert,
@@ -28,7 +29,7 @@ import {
 
 const ADMIN_PIN = '1234'
 
-const COURIER_ACCOUNTS = [
+const FALLBACK_COURIER_ACCOUNTS = [
   {
     id: 'courier-1',
     username: 'mandob1',
@@ -58,6 +59,43 @@ try {
   /* ignore */
 }
 
+const normalizeDigits = (val) =>
+  String(val ?? '')
+    .trim()
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+
+function buildAllCourierCandidates(couriers = []) {
+  const dynamicList = (Array.isArray(couriers) ? couriers : []).map((c) => ({
+    id: c.id,
+    username: String(c.username || c.user || c.login || '').trim(),
+    name: String(c.name || '').trim(),
+    password: normalizeDigits(c.pin ?? c.password ?? c.pass ?? ''),
+    active: c.active !== false,
+    raw: c,
+  }))
+  return [...dynamicList, ...FALLBACK_COURIER_ACCOUNTS.map((f) => ({ ...f, active: true }))]
+}
+
+function matchCourierCredentials(inputUser, inputPass, couriers = []) {
+  const cleanUser = String(inputUser || '').trim().toLowerCase()
+  const cleanPass = normalizeDigits(inputPass)
+  if (!cleanUser || !cleanPass) return null
+
+  const candidates = buildAllCourierCandidates(couriers)
+
+  return (
+    candidates.find((acc) => {
+      if (acc.active === false) return false
+      const u = String(acc.username || '').trim().toLowerCase()
+      const n = String(acc.name || '').trim().toLowerCase()
+      const p = normalizeDigits(acc.password)
+      const userMatches = (u && u === cleanUser) || (n && n === cleanUser)
+      return userMatches && p && p === cleanPass
+    }) || null
+  )
+}
+
 function getInitialRole() {
   try {
     const hash = window.location.hash || ''
@@ -77,18 +115,13 @@ function getInitialRole() {
   return 'admin'
 }
 
-function getSavedCourierSession() {
+function getSavedCourierSession(couriers = []) {
   try {
     const raw = window.sessionStorage.getItem(COURIER_SESSION_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    if (!parsed?.username) return null
-    const match = COURIER_ACCOUNTS.find(
-      (acc) =>
-        acc.username.toLowerCase() === String(parsed.username).toLowerCase() &&
-        acc.password === parsed.password
-    )
-    return match || null
+    if (!parsed?.username || !parsed?.password) return null
+    return matchCourierCredentials(parsed.username, parsed.password, couriers)
   } catch {
     return null
   }
@@ -114,19 +147,17 @@ function Brand({ block = false }) {
   )
 }
 
-function CourierLoginScreen({ onLoginSuccess, onBackToAdmin }) {
+function CourierLoginScreen({ couriers, onLoginSuccess, onBackToAdmin }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    const cleanUser = username.trim().toLowerCase()
-    const cleanPass = password.trim()
+    const cleanUser = username.trim()
+    const cleanPass = normalizeDigits(password)
 
-    const matchedAccount = COURIER_ACCOUNTS.find(
-      (acc) => acc.username.toLowerCase() === cleanUser && acc.password === cleanPass
-    )
+    const matchedAccount = matchCourierCredentials(cleanUser, cleanPass, couriers)
 
     if (!matchedAccount) {
       setError('اسم المستخدم أو كلمة المرور غير صحيحة')
@@ -138,8 +169,8 @@ function CourierLoginScreen({ onLoginSuccess, onBackToAdmin }) {
       window.sessionStorage.setItem(
         COURIER_SESSION_KEY,
         JSON.stringify({
-          username: matchedAccount.username,
-          password: matchedAccount.password,
+          username: cleanUser,
+          password: cleanPass,
         })
       )
     } catch {
@@ -179,7 +210,7 @@ function CourierLoginScreen({ onLoginSuccess, onBackToAdmin }) {
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="كلمة المرور (Password)"
+            placeholder="كلمة المرور / الرقم السري"
             className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-[#f4f1e8] outline-none focus:border-[#d4af37]"
           />
         </div>
@@ -211,7 +242,7 @@ function AdminLockScreen({ onUnlock, onSwitchToCourier }) {
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    if (pin.trim() === ADMIN_PIN) {
+    if (normalizeDigits(pin) === normalizeDigits(ADMIN_PIN)) {
       setError('')
       try {
         window.sessionStorage.setItem(ADMIN_UNLOCK_KEY, '1')
@@ -350,9 +381,9 @@ function MobileNav({ role, onUserInteract }) {
 
 function Shell({ onResetSession }) {
   const navigate = useNavigate()
-  const { pathname } = useLocation()
+  const { data: couriers } = useCouriers()
   const [role, setRole] = useState(getInitialRole)
-  const [courierAccount, setCourierAccount] = useState(getSavedCourierSession)
+  const [courierAccount, setCourierAccount] = useState(() => getSavedCourierSession([]))
   const [adminUnlocked, setAdminUnlocked] = useState(() => {
     try {
       return window.sessionStorage.getItem(ADMIN_UNLOCK_KEY) === '1'
@@ -360,6 +391,13 @@ function Shell({ onResetSession }) {
       return false
     }
   })
+
+  useEffect(() => {
+    if (!courierAccount && couriers?.length) {
+      const restored = getSavedCourierSession(couriers)
+      if (restored) setCourierAccount(restored)
+    }
+  }, [couriers, courierAccount])
 
   const { data: orders } = useOrders({ autoAssign: true })
   const { tone } = useOfficialTone()
@@ -566,6 +604,7 @@ function Shell({ onResetSession }) {
           />
         ) : requiresCourierLogin ? (
           <CourierLoginScreen
+            couriers={couriers}
             onLoginSuccess={(acc) => setCourierAccount(acc)}
             onBackToAdmin={handleSwitchToAdmin}
           />
