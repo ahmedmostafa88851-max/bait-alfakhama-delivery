@@ -1,10 +1,16 @@
-import { useCallback } from 'react'
-import { HashRouter, Routes, Route, NavLink, useLocation } from 'react-router-dom'
-import { LayoutDashboard, Bike, Users, UtensilsCrossed, Radio, LogOut } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { HashRouter, Routes, Route, NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { LayoutDashboard, Bike, Users, UtensilsCrossed, Radio, LogOut, BellRing, X } from 'lucide-react'
 import AdminPage from './pages/AdminPage'
 import CourierPage from './pages/CourierPage'
 import TeamPage from './pages/TeamPage'
-import { setActiveGroupId } from './hooks/useDelivery'
+import {
+  setActiveGroupId,
+  useOrders,
+  useOfficialTone,
+  useNewOrderAlert,
+  unlockAdminAlert,
+} from './hooks/useDelivery'
 
 if (typeof document !== 'undefined') {
   document.documentElement.lang = 'ar'
@@ -43,9 +49,9 @@ function Brand({ block = false }) {
   )
 }
 
-function NavItems() {
+function NavItems({ onUserInteract }) {
   return (
-    <nav className="flex flex-col gap-1.5">
+    <nav className="flex flex-col gap-1.5" onClick={onUserInteract}>
       {TABS.map((t) => (
         <NavLink
           key={t.to}
@@ -67,10 +73,13 @@ function NavItems() {
   )
 }
 
-function MobileNav() {
+function MobileNav({ onUserInteract }) {
   const { pathname } = useLocation()
   return (
-    <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-white/8 bg-[#0b0b0e]/95 backdrop-blur-lg pb-[env(safe-area-inset-bottom,0px)]">
+    <nav
+      onClick={onUserInteract}
+      className="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-white/8 bg-[#0b0b0e]/95 backdrop-blur-lg pb-[env(safe-area-inset-bottom,0px)]"
+    >
       <div className="flex items-stretch">
         {TABS.map((t) => {
           const active = t.to === '/' ? pathname === '/' : pathname.startsWith(t.to)
@@ -101,14 +110,99 @@ function MobileNav() {
 }
 
 function Shell({ onResetSession }) {
+  const navigate = useNavigate()
+  const { data: orders } = useOrders({ autoAssign: true })
+  const { tone } = useOfficialTone()
+  const [soundUnlocked, setSoundUnlocked] = useState(false)
+
+  const handleUnlockSound = useCallback(() => {
+    unlockAdminAlert(tone)
+    setSoundUnlocked(true)
+  }, [tone])
+
+  useEffect(() => {
+    const onFirstTouch = () => {
+      if (soundUnlocked) return
+      try {
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'default'
+        ) {
+          Notification.requestPermission().catch(() => {})
+        }
+      } catch {
+        /* ignore */
+      }
+      setSoundUnlocked(true)
+    }
+    window.addEventListener('pointerdown', onFirstTouch, { once: true })
+    return () => window.removeEventListener('pointerdown', onFirstTouch)
+  }, [soundUnlocked])
+
+  const { lastAlertOrder, clearAlert } = useNewOrderAlert(orders, {
+    enabled: true,
+    tone,
+  })
+
   return (
-    <div className="h-full flex atmosphere" style={{ backgroundColor: '#0c0c0f' }}>
+    <div
+      onClick={() => {
+        if (!soundUnlocked) handleUnlockSound()
+      }}
+      className="h-full flex atmosphere relative"
+      style={{ backgroundColor: '#0c0c0f' }}
+    >
+      {lastAlertOrder && (
+        <div className="fixed top-3 left-3 right-3 z-50 mx-auto max-w-xl rounded-2xl border border-[#d4af37]/50 bg-[#15130d]/95 px-4 py-3 shadow-2xl backdrop-blur-xl flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 text-right">
+            <span className="w-10 h-10 rounded-xl bg-[#d4af37]/20 border border-[#d4af37]/40 grid place-items-center shrink-0">
+              <BellRing size={19} className="text-[#e6cd7a] animate-bounce" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-[#f4f1e8] truncate">
+                طلب جديد وصل: {lastAlertOrder.code || ''}
+              </div>
+              <div className="text-[11px] text-[#ece9e2]/75 truncate">
+                {lastAlertOrder.customer || 'عميل'} • {lastAlertOrder.area || ''} •{' '}
+                {lastAlertOrder.courierName ? `المندوب: ${lastAlertOrder.courierName}` : 'جاري الإسناد'}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                clearAlert()
+                navigate('/')
+              }}
+              className="rounded-xl bg-[#d4af37] px-3 py-1.5 text-[11px] font-bold text-[#17140a] hover:opacity-95 transition"
+            >
+              متابعة الطلب
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                clearAlert()
+              }}
+              aria-label="إغلاق التنبيه"
+              className="rounded-lg p-1.5 text-[#ece9e2]/60 hover:bg-white/10 hover:text-white transition"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
       <aside className="hidden md:flex w-64 shrink-0 flex-col border-l border-white/8 bg-[#0a0a0d]/85 backdrop-blur-xl">
         <div className="px-5 pt-6 pb-5 border-b border-white/6">
           <Brand />
         </div>
         <div className="p-3 flex-1">
-          <NavItems />
+          <NavItems onUserInteract={handleUnlockSound} />
         </div>
         <div className="px-5 py-4 border-t border-white/6">
           <div className="flex items-center gap-2 text-[11px] text-[#4ade80]">
@@ -138,7 +232,7 @@ function Shell({ onResetSession }) {
         </Routes>
       </div>
 
-      <MobileNav />
+      <MobileNav onUserInteract={handleUnlockSound} />
     </div>
   )
 }
