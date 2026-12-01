@@ -19,6 +19,7 @@ import {
   Music,
   LocateFixed,
   ShieldCheck,
+  RotateCcw,
 } from 'lucide-react'
 import {
   useCouriers,
@@ -40,6 +41,7 @@ import {
 import { Money, StatusBadge, Stat, SectionHeading, Timeline } from '../components/ui'
 
 const COURIER_KEY = 'siraj.courier'
+const SOUND_SETUP_KEY = 'siraj_courier_sound_ready_v1'
 const TEST_CUSTOMERS = ['فهد العنزي', 'نورة المطيري', 'سلطان الجهني', 'ريم العمري', 'تركي الشمري']
 const TEST_AREAS = ['حي الورود - تبوك', 'حي المروج - تبوك', 'حي النهضة - تبوك', 'حي الفيصلية - تبوك', 'حي العليا - تبوك']
 const TEST_ITEMS = [
@@ -73,6 +75,20 @@ export default function CourierPage({ courierAccount = null }) {
   const [busyId, setBusyId] = useState(null)
   const [silenced, setSilenced] = useState(() => new Set())
   const [sendingNow, setSendingNow] = useState(false)
+
+  // حالة القفل الإلزامي للجرس واختبار النغمة
+  const [bellConfirmed, setBellConfirmed] = useState(() => readBellPrefs().enabled && !readBellPrefs().muted)
+  const [toneTested, setToneTested] = useState(false)
+  const [setupDismissed, setSetupDismissed] = useState(() => {
+    try {
+      const prefs = readBellPrefs()
+      return window.localStorage.getItem(SOUND_SETUP_KEY) === '1' && prefs.enabled && !prefs.muted
+    } catch {
+      return false
+    }
+  })
+
+  const mustCompleteSoundSetup = !setupDismissed && !(bellConfirmed && toneTested)
 
   useEffect(() => {
     if (courierAccount?.id) {
@@ -361,6 +377,7 @@ export default function CourierPage({ courierAccount = null }) {
     engine.unlock(officialTone)
     setBellOn(true)
     setMuted(false)
+    setBellConfirmed(true)
     saveBellPrefs({ enabled: true, muted: false })
     setNotice({ type: 'ok', text: 'جرس التنبيه مفعّل — سيرن تلقائياً عند وصول طلب جديد.' })
   }
@@ -368,8 +385,52 @@ export default function CourierPage({ courierAccount = null }) {
   function toggleMute() {
     const next = !muted
     setMuted(next)
+    if (next) {
+      setBellConfirmed(false)
+      setSetupDismissed(false)
+      try {
+        window.localStorage.setItem(SOUND_SETUP_KEY, '0')
+      } catch {
+        /* ignore */
+      }
+    }
     saveBellPrefs({ muted: next })
     setNotice({ type: 'ok', text: next ? 'تم كتم الجرس.' : 'تم إلغاء الكتم.' })
+  }
+
+  function handleMandatoryBellActivate() {
+    enableBell()
+  }
+
+  function handleMandatoryToneTest() {
+    try {
+      engine.unlock(officialTone)
+      engine.preview(officialTone)
+    } catch {
+      /* ignore */
+    }
+    setToneTested(true)
+  }
+
+  function handleFinishMandatorySetup() {
+    if (!(bellConfirmed && toneTested)) return
+    try {
+      window.localStorage.setItem(SOUND_SETUP_KEY, '1')
+    } catch {
+      /* ignore */
+    }
+    setSetupDismissed(true)
+    setNotice({ type: 'ok', text: 'تم تأكيد الجرس واختبار النغمة بنجاح.' })
+  }
+
+  function reopenMandatorySetup() {
+    setToneTested(false)
+    setSetupDismissed(false)
+    try {
+      window.localStorage.setItem(SOUND_SETUP_KEY, '0')
+    } catch {
+      /* ignore */
+    }
   }
 
   async function onAdvance(order) {
@@ -418,7 +479,69 @@ export default function CourierPage({ courierAccount = null }) {
   }
 
   return (
-    <div className="h-full overflow-y-auto pb-28 md:pb-10">
+    <div className="h-full overflow-y-auto pb-28 md:pb-10 relative">
+      {mustCompleteSoundSetup && (
+        <div className="fixed inset-0 z-50 bg-black/88 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-[#d4af37]/50 bg-[#14120d] p-5 text-right space-y-4 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <span className="w-10 h-10 rounded-xl bg-[#d4af37]/18 border border-[#d4af37]/40 grid place-items-center text-[#e6cd7a] shrink-0">
+                <BellRing size={19} className="bell-ring" />
+              </span>
+              <div>
+                <h2 className="text-sm font-bold text-[#f4f1e8]">تنبيه إلزامي لتفعيل الجرس والنغمة</h2>
+                <p className="text-[11.5px] text-[#ece9e2]/65 mt-1 leading-relaxed">
+                  لا يمكن إغلاق هذا التنبيه أو متابعة الطلبات إلا بعد تفعيل الجرس والأصوات ثم اختبار النغمة والتأكد من سماعها.
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={handleMandatoryBellActivate}
+                className={`w-full rounded-xl py-3 px-3.5 text-xs font-bold border transition flex items-center justify-between ${
+                  bellConfirmed
+                    ? 'bg-[#22c55e]/18 border-[#22c55e]/50 text-[#86efac]'
+                    : 'bg-[#d4af37]/15 border-[#d4af37]/45 text-[#e6cd7a] hover:bg-[#d4af37]/25'
+                }`}
+              >
+                <span>1. تفعيل الجرس والأصوات</span>
+                <span>{bellConfirmed ? 'مفعّل ✓' : 'مطلوب'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleMandatoryToneTest}
+                className={`w-full rounded-xl py-3 px-3.5 text-xs font-bold border transition flex items-center justify-between ${
+                  toneTested
+                    ? 'bg-[#22c55e]/18 border-[#22c55e]/50 text-[#86efac]'
+                    : 'bg-white/6 border-white/15 text-[#f4f1e8] hover:bg-white/12'
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Volume2 size={14} />
+                  2. اختبار النغمة
+                </span>
+                <span>{toneTested ? 'تم الاختبار ✓' : 'مطلوب'}</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={!(bellConfirmed && toneTested)}
+              onClick={handleFinishMandatorySetup}
+              className={`w-full rounded-xl py-2.5 text-xs font-bold transition ${
+                bellConfirmed && toneTested
+                  ? 'bg-[#d4af37] text-[#17140a] hover:opacity-95 cursor-pointer'
+                  : 'bg-white/10 text-[#ece9e2]/35 cursor-not-allowed'
+              }`}
+            >
+              متابعة إلى الطلبات
+            </button>
+          </div>
+        </div>
+      )}
+
       <header className="sticky top-0 z-20 border-b border-white/8 bg-[#0b0b0e]/93 backdrop-blur-xl pt-[env(safe-area-inset-top,0px)]">
         <div className="max-w-4xl mx-auto w-full px-4 md:px-6 py-3 md:py-4">
           <div className="flex items-start justify-between gap-2 mb-2.5">
@@ -432,27 +555,38 @@ export default function CourierPage({ courierAccount = null }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap mb-2.5">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
-                shouldRing && bellOn && !muted ? 'glow-alert' : ''
-              }`}
-              style={{ color: bellChip.color, backgroundColor: bellChip.bg, borderColor: bellChip.border }}
-            >
-              {bellState === 'active' ? (
-                <BellRing size={12} className={shouldRing ? 'bell-ring' : ''} />
-              ) : bellState === 'muted' ? (
-                <BellOff size={12} />
-              ) : (
-                <Bell size={12} />
-              )}
-              {bellChip.text}
-            </span>
-            {shouldRing ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#ef4444]/15 border border-[#ef4444]/40 text-[#ff9b9b] px-2.5 py-1 text-[11px] font-bold pulse-alert">
-                {pending.length} طلب بانتظار القبول
+          <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
+                  shouldRing && bellOn && !muted ? 'glow-alert' : ''
+                }`}
+                style={{ color: bellChip.color, backgroundColor: bellChip.bg, borderColor: bellChip.border }}
+              >
+                {bellState === 'active' ? (
+                  <BellRing size={12} className={shouldRing ? 'bell-ring' : ''} />
+                ) : bellState === 'muted' ? (
+                  <BellOff size={12} />
+                ) : (
+                  <Bell size={12} />
+                )}
+                {bellChip.text}
               </span>
-            ) : null}
+              {shouldRing ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#ef4444]/15 border border-[#ef4444]/40 text-[#ff9b9b] px-2.5 py-1 text-[11px] font-bold pulse-alert">
+                  {pending.length} طلب بانتظار القبول
+                </span>
+              ) : null}
+            </div>
+
+            <button
+              type="button"
+              onClick={reopenMandatorySetup}
+              className="inline-flex items-center gap-1 rounded-full bg-white/5 border border-white/12 px-2.5 py-1 text-[10.5px] font-semibold text-[#e6cd7a] hover:bg-white/10 transition"
+            >
+              <RotateCcw size={11} />
+              فحص الجرس والنغمة
+            </button>
           </div>
 
           {isLockedToAccount ? (
