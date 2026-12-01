@@ -18,6 +18,7 @@ import {
   Shield,
   Crown,
   X,
+  Save,
 } from 'lucide-react'
 import {
   useCouriers,
@@ -34,6 +35,8 @@ import CourierEditor from '../components/CourierEditor'
 import ScreenSwitch from '../components/ScreenSwitch'
 
 const TEAM_PREFS_KEY = 'siraj_team_prefs_v1'
+const ADMIN_PIN_STORAGE_KEY = 'siraj_admin_pin'
+const DEFAULT_ADMIN_PIN = '1234'
 
 const DEFAULT_TEAM_PREFS = {
   courierPermissions: {
@@ -44,6 +47,22 @@ const DEFAULT_TEAM_PREFS = {
   allowJoinRequests: false,
   invites: [],
   joinRequests: [],
+}
+
+const normalizeDigits = (val) =>
+  String(val ?? '')
+    .trim()
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵٦۷٨٩'.indexOf(d)))
+
+function readStoredAdminPin() {
+  try {
+    const saved = window.localStorage.getItem(ADMIN_PIN_STORAGE_KEY)
+    if (saved && String(saved).trim()) return normalizeDigits(saved)
+  } catch {
+    /* ignore */
+  }
+  return DEFAULT_ADMIN_PIN
 }
 
 function loadTeamPrefs() {
@@ -96,6 +115,9 @@ export default function TeamPage() {
   const [prefs, setPrefs] = useState(loadTeamPrefs)
   const [activeTab, setActiveTab] = useState('members') // 'members' | 'add' | 'requests'
   const [addMode, setAddMode] = useState('invite') // 'invite' | 'account' | 'upload'
+
+  const [adminPinInput, setAdminPinInput] = useState(readStoredAdminPin)
+  const [showAdminPin, setShowAdminPin] = useState(false)
 
   const [inviteUsername, setInviteUsername] = useState('')
   const [inviteRole, setInviteRole] = useState('مندوب')
@@ -163,6 +185,21 @@ export default function TeamPage() {
       return name.includes(q) || phone.includes(q) || user.includes(q)
     })
   }, [teamRows, search, filter])
+
+  function handleSaveAdminPin(e) {
+    e.preventDefault()
+    const cleanPin = normalizeDigits(adminPinInput)
+    if (!cleanPin) {
+      return setNotice({ type: 'error', text: 'اكتب كلمة سر أو رمز دخول للإدارة أولاً.' })
+    }
+    try {
+      window.localStorage.setItem(ADMIN_PIN_STORAGE_KEY, cleanPin)
+    } catch {
+      /* ignore */
+    }
+    setAdminPinInput(cleanPin)
+    setNotice({ type: 'ok', text: 'تم تحديث كلمة سر دخول الإدارة بنجاح.' })
+  }
 
   function updateCourierPermission(key, value) {
     setPrefs((prev) => ({
@@ -496,20 +533,64 @@ export default function TeamPage() {
                 icon={Users}
               />
 
-              {/* بطاقة المالك */}
-              <div className="card-soft p-3.5 mb-4 flex items-center justify-between gap-3 border-[#d4af37]/30">
-                <div className="flex items-center gap-2.5">
-                  <span className="w-9 h-9 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/35 grid place-items-center text-[#e6cd7a]">
-                    <Crown size={16} />
-                  </span>
-                  <div>
-                    <div className="text-sm font-bold text-[#f4f1e8]">Ahmed Sife</div>
-                    <div className="text-[11px] text-[#ece9e2]/50">إدارة النظام والمناديب</div>
+              {/* بطاقة المالك + التحكم بكلمة سر الإدارة أسفلها */}
+              <div className="card-soft p-3.5 mb-4 border-[#d4af37]/30 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-9 h-9 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/35 grid place-items-center text-[#e6cd7a]">
+                      <Crown size={16} />
+                    </span>
+                    <div>
+                      <div className="text-sm font-bold text-[#f4f1e8]">Ahmed Sife</div>
+                      <div className="text-[11px] text-[#ece9e2]/50">الأدمن • إدارة النظام والمناديب</div>
+                    </div>
                   </div>
+                  <span className="rounded-full bg-[#d4af37]/20 border border-[#d4af37]/40 px-3 py-1 text-[11px] font-bold text-[#e6cd7a]">
+                    المالك
+                  </span>
                 </div>
-                <span className="rounded-full bg-[#d4af37]/20 border border-[#d4af37]/40 px-3 py-1 text-[11px] font-bold text-[#e6cd7a]">
-                  المالك
-                </span>
+
+                <form
+                  onSubmit={handleSaveAdminPin}
+                  className="rounded-xl bg-black/30 border border-white/10 p-3 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#e6cd7a] flex items-center gap-1.5">
+                      <KeyRound size={13} />
+                      كلمة سر دخول الإدارة (الأدمن)
+                    </span>
+                    <span className="text-[10px] text-[#ece9e2]/45">تطبق فوراً عند دخول الإدارة</span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <input
+                        type={showAdminPin ? 'text' : 'password'}
+                        value={adminPinInput}
+                        onChange={(e) => setAdminPinInput(e.target.value)}
+                        placeholder="أدخل كلمة السر الجديدة للإدارة"
+                        className="field !min-h-[38px] !py-1.5 !pl-9 !text-xs tnum"
+                        dir="ltr"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAdminPin((v) => !v)}
+                        className="w-7 h-7 grid place-items-center text-[#ece9e2]/55 hover:text-[#e6cd7a] absolute left-1.5 top-1/2 -translate-y-1/2"
+                        aria-label="إظهار أو إخفاء كلمة سر الإدارة"
+                      >
+                        {showAdminPin ? <EyeOff size={13} /> : <Eye size={13} />}
+                      </button>
+                    </div>
+
+                    <button
+                      type="submit"
+                      className="btn btn-gold !px-3 !min-h-[38px] !py-1.5 !text-xs shrink-0"
+                    >
+                      <Save size={13} />
+                      <span>حفظ الرمز</span>
+                    </button>
+                  </div>
+                </form>
               </div>
 
               <div className="flex flex-col sm:flex-row gap-2.5 mb-4">
@@ -943,4 +1024,3 @@ function FilterChip({ active, onClick, children }) {
     </button>
   )
 }
- 
