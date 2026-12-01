@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import { HashRouter, Routes, Route, NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Bike, Users, UtensilsCrossed, Radio, LogOut, BellRing, X } from 'lucide-react'
+import {
+  LayoutDashboard,
+  Bike,
+  Users,
+  UtensilsCrossed,
+  Radio,
+  LogOut,
+  BellRing,
+  Volume2,
+  X,
+} from 'lucide-react'
 import AdminPage from './pages/AdminPage'
 import CourierPage from './pages/CourierPage'
 import TeamPage from './pages/TeamPage'
@@ -10,6 +20,7 @@ import {
   useOfficialTone,
   useNewOrderAlert,
   unlockAdminAlert,
+  previewToneNow,
 } from './hooks/useDelivery'
 
 if (typeof document !== 'undefined') {
@@ -154,8 +165,8 @@ function Shell({ onResetSession }) {
       style={{ backgroundColor: '#0c0c0f' }}
     >
       {lastAlertOrder && (
-        <div className="fixed top-3 left-3 right-3 z-50 mx-auto max-w-xl rounded-2xl border border-[#d4af37]/50 bg-[#15130d]/95 px-4 py-3 shadow-2xl backdrop-blur-xl flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0 text-right">
+        <div className="fixed top-3 left-3 right-3 z-50 mx-auto max-w-xl rounded-2xl border border-[#d4af37]/50 bg-[#15130d]/95 px-4 py-3 shadow-2xl backdrop-blur-xl flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0 text-right">
             <span className="w-10 h-10 rounded-xl bg-[#d4af37]/20 border border-[#d4af37]/40 grid place-items-center shrink-0">
               <BellRing size={19} className="text-[#e6cd7a] animate-bounce" />
             </span>
@@ -170,7 +181,26 @@ function Shell({ onResetSession }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                try {
+                  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+                    navigator.vibrate([320, 140, 320])
+                  }
+                } catch {
+                  /* ignore */
+                }
+                previewToneNow(tone)
+              }}
+              aria-label="تشغيل الرنة"
+              className="rounded-xl border border-[#d4af37]/45 bg-[#d4af37]/15 px-2.5 py-1.5 text-[11px] font-bold text-[#e6cd7a] hover:bg-[#d4af37]/25 transition inline-flex items-center gap-1"
+            >
+              <Volume2 size={14} />
+              رنة
+            </button>
             <button
               type="button"
               onClick={(e) => {
