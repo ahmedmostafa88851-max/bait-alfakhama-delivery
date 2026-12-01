@@ -87,6 +87,7 @@ export function coordOf(value, limit) {
 }
 
 const CREDS_STORAGE_KEY = 'siraj.courier.creds.v1'
+const RR_INDEX_KEY = 'bf.auto.assign.rr.idx.v1'
 
 function readSavedCreds() {
   try {
@@ -108,6 +109,61 @@ function saveCredsLocal(id, { username, pin }) {
   } catch {
     /* ignore */
   }
+}
+
+function getNextActiveCourier(couriers) {
+  const activeList = (couriers || []).filter((c) => c && c.id && c.active !== false)
+  if (!activeList.length) return null
+  let idx = 0
+  try {
+    const raw = Number(localStorage.getItem(RR_INDEX_KEY) || '0')
+    if (Number.isFinite(raw) && raw >= 0) idx = raw
+  } catch {
+    /* ignore */
+  }
+  const chosen = activeList[idx % activeList.length]
+  try {
+    localStorage.setItem(RR_INDEX_KEY, String((idx + 1) % activeList.length))
+  } catch {
+    /* ignore */
+  }
+  return chosen
+}
+
+const autoAssignedOrderIds = new Set()
+
+export async function assignOrderToCourier(order, courier) {
+  if (!order || !order.id || !courier || !courier.id) return null
+  const at = new Date().toISOString()
+  const patch = {
+    courierId: courier.id,
+    courierName: courier.name || '',
+    status: order.status || 'assigned',
+    assignedAt: order.assignedAt || at,
+    updatedAt: at,
+  }
+  patchOrderLocal(order.id, patch)
+  await ensureMode()
+  if (isExternal()) {
+    try {
+      await updateExternal(ORDERS, order.id, patch)
+    } catch {
+      await updateExternal(ORDERS, order.id, {
+        courier_id: courier.id,
+        courier_name: courier.name || '',
+        status: patch.status,
+        assigned_at: patch.assignedAt,
+        updated_at: at,
+      })
+    }
+    return { ...order, ...patch }
+  }
+  try {
+    await db.updateShared(ORDERS, order.id, patch)
+  } catch {
+    /* ignore */
+  }
+  return { ...order, ...patch }
 }
 
 function normalizeRow(coll, row) {
@@ -147,7 +203,17 @@ const normalizeRows = (coll, rows) => (rows || []).map((r) => normalizeRow(coll,
 
 const COURIER_FIELDS = ['name', 'phone', 'username', 'pin', 'active']
 
-const ORDER_WRITABLE = ['status', 'acceptedAt', 'pickedAt', 'onTheWayAt', 'deliveredAt']
+const ORDER_WRITABLE = [
+  'status',
+  'courierId',
+  'courierName',
+  'assignedAt',
+  'acceptedAt',
+  'pickedAt',
+  'onTheWayAt',
+  'deliveredAt',
+  'updatedAt',
+]
 
 function orderOpts() {
   if (!ACTIVE_GROUP) throw new Error('group-not-ready')
@@ -612,10 +678,37 @@ export function useCouriers() {
   return live
 }
 
-export function useOrders() {
+export function useOrders(opts = {}) {
+  const autoAssign = opts.autoAssign !== false
   const live = useCloudCollection(ORDERS, { order: '-createdAt' })
+  const couriersLive = useCloudCollection(COURIERS, { order: 'createdAt' })
   const tick = useOptimisticTick()
   const data = useMemo(() => mergeOptimistic(live.data), [live.data, tick])
+
+  useEffect(() => {
+    if (!autoAssign || live.loading || couriersLive.loading) return
+    const activeCouriers = (couriersLive.data || []).filter((c) => c && c.id && c.active !== false)
+    if (!activeCouriers.length) return
+
+    const unassigned = (data || []).filter((o) => {
+      if (!o || !o.id) return false
+      const st = o.status || 'assigned'
+      const hasCourier = !!(o.courierId || o.courier_id)
+      return st === 'assigned' && !hasCourier && !autoAssignedOrderIds.has(String(o.id))
+    })
+
+    if (!unassigned.length) return
+
+    for (const ord of unassigned) {
+      const chosen = getNextActiveCourier(activeCouriers)
+      if (!chosen) break
+      autoAssignedOrderIds.add(String(ord.id))
+      assignOrderToCourier(ord, chosen).catch(() => {
+        autoAssignedOrderIds.delete(String(ord.id))
+      })
+    }
+  }, [autoAssign, live.loading, couriersLive.loading, couriersLive.data, data])
+
   return { ...live, data }
 }
 
@@ -647,13 +740,16 @@ export function nextOrderCode(orders) {
   return `#BF-${max + 1}`
 }
 
-export async function createOrder({ courier, customer, phone, area, payment, amount, items, test, orders }) {
+export async function createOrder({ courier, couriers, customer, phone, area, payment, amount, items, test, orders }) {
   const now = new Date()
   const id = `ord-${now.getTime()}-${Math.random().toString(36).slice(2, 7)}`
+  const chosenCourier =
+    courier && courier.id ? courier : getNextActiveCourier(couriers || [])
+
   const row = {
     code: nextOrderCode(orders),
-    courierId: courier.id,
-    courierName: courier.name,
+    courierId: chosenCourier ? chosenCourier.id : '',
+    courierName: chosenCourier ? chosenCourier.name : '',
     customer: String(customer || '').trim(),
     phone: String(phone || '').trim(),
     area: String(area || '').trim(),
@@ -661,7 +757,7 @@ export async function createOrder({ courier, customer, phone, area, payment, amo
     amount: Number(amount) || 0,
     items: String(items || '').trim(),
     status: 'assigned',
-    assignedAt: now.toISOString(),
+    assignedAt: chosenCourier ? now.toISOString() : null,
     updatedAt: now.toISOString(),
     acceptedAt: null,
     pickedAt: null,
@@ -1019,18 +1115,67 @@ function triggerAlertVibration() {
   }
 }
 
-function showBrowserAlertNotification() {
+function showBrowserAlertNotification(title, body) {
   try {
     if (typeof window === 'undefined' || !('Notification' in window)) return
     if (Notification.permission === 'granted') {
-      new Notification('بيت الفخامة — طلب جديد بانتظار القبول', {
-        body: 'تم إسناد طلب جديد لك، افتح شاشة المندوب لقبول الطلب.',
+      new Notification(title || 'بيت الفخامة — طلب جديد بانتظار القبول', {
+        body: body || 'تم إسناد طلب جديد لك، افتح شاشة المندوب لقبول الطلب.',
         tag: 'bf-new-order-alert',
         renotify: true,
       })
     }
   } catch {
     /* ignore */
+  }
+}
+
+export function unlockAdminAlert(tone) {
+  try {
+    if (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      Notification.permission === 'default'
+    ) {
+      Notification.requestPermission().catch(() => {})
+    }
+  } catch {
+    /* ignore */
+  }
+  previewToneNow(tone || DEFAULT_OFFICIAL_TONE)
+}
+
+export function useNewOrderAlert(orders, { enabled = true, tone } = {}) {
+  const seenIdsRef = useRef(null)
+  const [lastAlertOrder, setLastAlertOrder] = useState(null)
+
+  useEffect(() => {
+    const list = Array.isArray(orders) ? orders : []
+    if (seenIdsRef.current === null) {
+      seenIdsRef.current = new Set(list.map((o) => String(o.id)))
+      return
+    }
+
+    const freshOrders = list.filter((o) => o && o.id && !seenIdsRef.current.has(String(o.id)))
+    for (const o of list) {
+      if (o && o.id) seenIdsRef.current.add(String(o.id))
+    }
+
+    if (!freshOrders.length || !enabled) return
+
+    const latest = freshOrders[0]
+    setLastAlertOrder(latest)
+    triggerAlertVibration()
+    previewToneNow(tone || DEFAULT_OFFICIAL_TONE)
+    showBrowserAlertNotification(
+      `بيت الفخامة — طلب جديد ${latest.code || ''}`.trim(),
+      `العميل: ${latest.customer || 'عميل'} • ${latest.area || ''}`,
+    )
+  }, [orders, enabled, tone])
+
+  return {
+    lastAlertOrder,
+    clearAlert: () => setLastAlertOrder(null),
   }
 }
 
@@ -1220,3 +1365,4 @@ export function useBellEngine({ armed, shouldRing, muted, tone }) {
     preview: (t) => previewToneNow(t || toneRef.current),
   }
 }
+ 
