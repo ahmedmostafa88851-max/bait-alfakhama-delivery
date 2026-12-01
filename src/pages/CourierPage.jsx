@@ -38,7 +38,6 @@ import {
   publishLocation,
 } from '../hooks/useDelivery'
 import { Money, StatusBadge, Stat, SectionHeading, Timeline } from '../components/ui'
-import ScreenSwitch from '../components/ScreenSwitch'
 
 const COURIER_KEY = 'siraj.courier'
 const TEST_CUSTOMERS = ['فهد العنزي', 'نورة المطيري', 'سلطان الجهني', 'ريم العمري', 'تركي الشمري']
@@ -431,18 +430,7 @@ export default function CourierPage({ courierAccount = null }) {
                 تبوك • متابعة طلباتك الخاصة والجرس والعهدة اليومية
               </p>
             </div>
-            {!isLockedToAccount ? (
-              <div className="hidden md:block shrink-0">
-                <ScreenSwitch />
-              </div>
-            ) : null}
           </div>
-
-          {!isLockedToAccount ? (
-            <div className="md:hidden mb-2.5">
-              <ScreenSwitch full />
-            </div>
-          ) : null}
 
           <div className="flex items-center gap-2 flex-wrap mb-2.5">
             <span
@@ -875,4 +863,3 @@ function CourierOrderCard({ order, index, busy, onAdvance }) {
     </article>
   )
 }
- 
