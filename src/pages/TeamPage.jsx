@@ -58,11 +58,13 @@ const normalizeDigits = (val) =>
 function readStoredAdminPin() {
   try {
     const saved = window.localStorage.getItem(ADMIN_PIN_STORAGE_KEY)
-    if (saved && String(saved).trim()) return normalizeDigits(saved)
+    if (saved !== null && String(saved).trim() !== '') {
+      return normalizeDigits(saved)
+    }
   } catch {
     /* ignore */
   }
-  return DEFAULT_ADMIN_PIN
+  return normalizeDigits(DEFAULT_ADMIN_PIN)
 }
 
 function loadTeamPrefs() {
@@ -116,7 +118,7 @@ export default function TeamPage() {
   const [activeTab, setActiveTab] = useState('members') // 'members' | 'add' | 'requests'
   const [addMode, setAddMode] = useState('invite') // 'invite' | 'account' | 'upload'
 
-  const [adminPinInput, setAdminPinInput] = useState(readStoredAdminPin)
+  const [adminPinInput, setAdminPinInput] = useState(() => readStoredAdminPin())
   const [showAdminPin, setShowAdminPin] = useState(false)
 
   const [inviteUsername, setInviteUsername] = useState('')
@@ -132,6 +134,21 @@ export default function TeamPage() {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [visiblePins, setVisiblePins] = useState({})
   const [copiedId, setCopiedId] = useState('')
+
+  useEffect(() => {
+    const syncPin = () => {
+      setAdminPinInput(readStoredAdminPin())
+    }
+    syncPin()
+    window.addEventListener('focus', syncPin)
+    window.addEventListener('storage', syncPin)
+    document.addEventListener('visibilitychange', syncPin)
+    return () => {
+      window.removeEventListener('focus', syncPin)
+      window.removeEventListener('storage', syncPin)
+      document.removeEventListener('visibilitychange', syncPin)
+    }
+  }, [])
 
   useEffect(() => {
     try {
@@ -198,7 +215,7 @@ export default function TeamPage() {
       /* ignore */
     }
     setAdminPinInput(cleanPin)
-    setNotice({ type: 'ok', text: 'تم تحديث كلمة سر دخول الإدارة بنجاح.' })
+    setNotice({ type: 'ok', text: `تم تحديث كلمة سر دخول الإدارة بنجاح (${cleanPin}).` })
   }
 
   function updateCourierPermission(key, value) {
@@ -420,7 +437,6 @@ export default function TeamPage() {
           />
         </div>
 
-        {/* التبويبات الرئيسية للفريق: الأعضاء • إضافة أشخاص • الطلبات */}
         <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-white/4 border border-white/10 p-1.5 mb-5">
           <button
             type="button"
@@ -462,10 +478,8 @@ export default function TeamPage() {
           </button>
         </div>
 
-        {/* 1) تبويب الأعضاء */}
         {activeTab === 'members' && (
           <div className="space-y-5">
-            {/* صلاحيات كل دور */}
             <section className="card p-4 md:p-5">
               <div className="flex items-center justify-between gap-2 mb-3.5">
                 <div className="flex items-center gap-2">
@@ -525,7 +539,6 @@ export default function TeamPage() {
               </div>
             </section>
 
-            {/* المالك وقائمة الأعضاء */}
             <section className="card p-4 md:p-5">
               <SectionHeading
                 title="الأعضاء والمناديب"
@@ -533,7 +546,6 @@ export default function TeamPage() {
                 icon={Users}
               />
 
-              {/* بطاقة المالك + التحكم بكلمة سر الإدارة أسفلها */}
               <div className="card-soft p-3.5 mb-4 border-[#d4af37]/30 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
@@ -761,7 +773,6 @@ export default function TeamPage() {
           </div>
         )}
 
-        {/* 2) تبويب إضافة أشخاص */}
         {activeTab === 'add' && (
           <section className="card p-4 md:p-5 space-y-4">
             <SectionHeading
@@ -952,7 +963,6 @@ export default function TeamPage() {
           </section>
         )}
 
-        {/* 3) تبويب الطلبات */}
         {activeTab === 'requests' && (
           <section className="card p-4 md:p-5 space-y-4">
             <SectionHeading
