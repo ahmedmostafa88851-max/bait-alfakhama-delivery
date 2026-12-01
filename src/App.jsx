@@ -27,7 +27,8 @@ import {
   previewToneNow,
 } from './hooks/useDelivery'
 
-const ADMIN_PIN = '88850'
+const ADMIN_PIN = '1234'
+const ADMIN_PIN_STORAGE_KEY = 'siraj_admin_pin'
 const CREDS_STORAGE_KEY = 'siraj.courier.creds.v1'
 
 const FALLBACK_COURIER_ACCOUNTS = [
@@ -66,6 +67,16 @@ const normalizeDigits = (val) =>
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
     .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵٦۷٨٩'.indexOf(d)))
 
+function readStoredAdminPin() {
+  try {
+    const saved = window.localStorage.getItem(ADMIN_PIN_STORAGE_KEY)
+    if (saved && String(saved).trim()) return normalizeDigits(saved)
+  } catch {
+    /* ignore */
+  }
+  return normalizeDigits(ADMIN_PIN)
+}
+
 function readSavedCredsMap() {
   try {
     const raw = window.localStorage.getItem(CREDS_STORAGE_KEY)
@@ -79,7 +90,6 @@ function buildAllCourierCandidates(couriers = []) {
   const credsMap = readSavedCredsMap()
   const candidates = []
 
-  // 1) مناديب النظام (Supabase / الكاش) + دمج بيانات الدخول المحفوظة محلياً
   for (const c of Array.isArray(couriers) ? couriers : []) {
     if (!c) continue
     const saved = credsMap[String(c.id)] || {}
@@ -95,7 +105,6 @@ function buildAllCourierCandidates(couriers = []) {
     })
   }
 
-  // 2) أي حسابات محفوظة في siraj.courier.creds.v1 حتى لو لم تظهر في couriers بعد
   for (const [id, cred] of Object.entries(credsMap)) {
     if (!cred || (!cred.username && !cred.pin)) continue
     const alreadyIn = candidates.some((item) => String(item.id) === String(id))
@@ -111,7 +120,6 @@ function buildAllCourierCandidates(couriers = []) {
     }
   }
 
-  // 3) حسابات احتياطية ثابتة
   for (const f of FALLBACK_COURIER_ACCOUNTS) {
     candidates.push({ ...f, active: true, raw: f })
   }
@@ -284,7 +292,8 @@ function AdminLockScreen({ onUnlock, onSwitchToCourier }) {
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    if (normalizeDigits(pin) === normalizeDigits(ADMIN_PIN)) {
+    const activePin = readStoredAdminPin()
+    if (normalizeDigits(pin) === activePin) {
       setError('')
       try {
         window.sessionStorage.setItem(ADMIN_UNLOCK_KEY, '1')
