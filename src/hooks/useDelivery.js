@@ -715,8 +715,10 @@ export function useOrders(opts = {}) {
   }, [live.data, tick])
 
   useEffect(() => {
-    if (!autoAssign || live.loading || couriersLive.loading) return
-    const activeCouriers = (couriersLive.data || []).filter((c) => c && c.id && c.active !== false)
+    if (!autoAssign) return
+    const cachedCouriers = readCache(COURIERS, couriersLive.source || cloudMode()) || []
+    const rawCouriers = couriersLive.data && couriersLive.data.length ? couriersLive.data : cachedCouriers
+    const activeCouriers = rawCouriers.filter((c) => c && c.id && c.active !== false)
     if (!activeCouriers.length) return
 
     const unassigned = (data || []).filter((o) => {
@@ -736,7 +738,7 @@ export function useOrders(opts = {}) {
         autoAssignedOrderIds.delete(String(ord.id))
       })
     }
-  }, [autoAssign, live.loading, couriersLive.loading, couriersLive.data, data])
+  }, [autoAssign, couriersLive.source, couriersLive.data, data])
 
   return { ...live, data }
 }
