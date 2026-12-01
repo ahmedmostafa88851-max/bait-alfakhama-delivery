@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Plus,
   RefreshCw,
@@ -19,6 +19,11 @@ import {
   Pencil,
   Copy,
   Check,
+  Bell,
+  Volume2,
+  Upload,
+  X,
+  Loader2,
 } from 'lucide-react'
 import {
   useCouriers,
@@ -34,7 +39,13 @@ import {
   money,
   fmtDateTime,
   supabaseErrorText,
+  BELL_TONES,
+  DEFAULT_OFFICIAL_TONE,
+  readAdminCustomTone,
+  saveAdminCustomTone,
+  previewToneNow,
 } from '../hooks/useDelivery'
+import { storage } from '../lib/storage'
 import { Money, StatusBadge, Stat, SectionHeading, Timeline, ConfirmDialog } from '../components/ui'
 import CourierEditor from '../components/CourierEditor'
 import OfficialToneCard from '../components/OfficialToneCard'
@@ -70,6 +81,68 @@ export default function AdminPage() {
   const [courierFilter, setCourierFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [editorCourier, setEditorCourier] = useState(null)
+
+  const initialAdminTone = useMemo(() => readAdminCustomTone() || DEFAULT_OFFICIAL_TONE, [])
+  const [adminToneMode, setAdminToneMode] = useState(initialAdminTone.kind === 'file' ? 'file' : 'builtin')
+  const [adminToneId, setAdminToneId] = useState(initialAdminTone.toneId || 'classic')
+  const [adminToneUrl, setAdminToneUrl] = useState(initialAdminTone.url || '')
+  const [adminToneName, setAdminToneName] = useState(initialAdminTone.name || 'نغمة الإدارة')
+  const [uploadingAdminTone, setUploadingAdminTone] = useState(false)
+  const adminToneFileRef = useRef(null)
+
+  const activeAdminTone = useMemo(() => {
+    if (adminToneMode === 'file' && adminToneUrl) {
+      return {
+        kind: 'file',
+        toneId: '',
+        url: adminToneUrl,
+        name: adminToneName.trim() || 'نغمة الإدارة',
+      }
+    }
+    return {
+      kind: 'builtin',
+      toneId: adminToneId || 'classic',
+      url: '',
+      name: adminToneName.trim() || 'نغمة الإدارة',
+    }
+  }, [adminToneMode, adminToneId, adminToneUrl, adminToneName])
+
+  function applyAdminToneChoice(next) {
+    const saved = saveAdminCustomTone(next)
+    if (saved) {
+      setAdminToneMode(saved.kind === 'file' ? 'file' : 'builtin')
+      setAdminToneId(saved.toneId || 'classic')
+      setAdminToneUrl(saved.url || '')
+      setAdminToneName(saved.name || 'نغمة الإدارة')
+      previewToneNow(saved)
+      setNotice({ type: 'ok', text: `تم تغيير رنة لوحة الإدارة إلى: ${saved.name}.` })
+    }
+  }
+
+  async function onPickAdminToneFile(e) {
+    const f = e.target.files && e.target.files[0]
+    if (adminToneFileRef.current) adminToneFileRef.current.value = ''
+    if (!f) return
+    if (!/^audio\//.test(f.type || '')) {
+      setNotice({ type: 'error', text: 'اختر ملفاً صوتياً بصيغة MP3 أو WAV أو M4A.' })
+      return
+    }
+    setUploadingAdminTone(true)
+    try {
+      const { url } = await storage.upload(f, f.name || 'admin-bell.mp3')
+      const next = {
+        kind: 'file',
+        toneId: '',
+        url,
+        name: f.name || 'ملف صوتي للإدارة',
+      }
+      applyAdminToneChoice(next)
+    } catch {
+      setNotice({ type: 'error', text: 'تعذّر رفع الملف الصوتي لرنة الإدارة.' })
+    } finally {
+      setUploadingAdminTone(false)
+    }
+  }
 
   useEffect(() => {
     if (activeCouriers.length === 0) {
@@ -315,6 +388,90 @@ export default function AdminPage() {
             ) : null}
           </div>
         ) : null}
+
+        <section className="card p-3.5 md:p-4 mb-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <span className="w-8 h-8 rounded-xl bg-[#d4af37]/14 border border-[#d4af37]/30 grid place-items-center text-[#e6cd7a]">
+                <Bell size={15} />
+              </span>
+              <div>
+                <div className="text-xs font-bold text-[#f4f1e8]">رنة تنبيه لوحة الإدارة (تخصيص سريع)</div>
+                <div className="text-[10.5px] text-[#ece9e2]/50">
+                  الحالية: {activeAdminTone.name} — غيّرها أو اختبرها في أي وقت
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => previewToneNow(activeAdminTone)}
+                className="btn btn-outline-gold !px-3 !py-1.5 !min-h-[36px] !text-[11px]"
+              >
+                <Volume2 size={13} />
+                اختبار الرنة الآن
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {BELL_TONES.map((t) => {
+              const selected = adminToneMode === 'builtin' && adminToneId === t.id
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() =>
+                    applyAdminToneChoice({
+                      kind: 'builtin',
+                      toneId: t.id,
+                      url: '',
+                      name: t.label,
+                    })
+                  }
+                  className={`rounded-xl px-3 py-1.5 text-[11px] font-semibold border transition ${
+                    selected
+                      ? 'bg-[#d4af37]/16 border-[#d4af37]/50 text-[#e6cd7a]'
+                      : 'bg-white/4 border-white/10 text-[#ece9e2]/65 hover:bg-white/8'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              )
+            })}
+
+            <input
+              ref={adminToneFileRef}
+              type="file"
+              accept="audio/*"
+              onChange={onPickAdminToneFile}
+              className="hidden"
+              id="admin-custom-tone-file"
+            />
+            <label
+              htmlFor="admin-custom-tone-file"
+              className={`btn btn-ghost !px-3 !py-1.5 !min-h-[36px] !text-[11px] cursor-pointer ${
+                uploadingAdminTone ? 'opacity-60 pointer-events-none' : ''
+              }`}
+            >
+              {uploadingAdminTone ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+              {uploadingAdminTone ? 'جارٍ الرفع…' : 'رفع صوت مخصص'}
+            </label>
+
+            {adminToneMode === 'file' && adminToneUrl ? (
+              <button
+                type="button"
+                onClick={() => applyAdminToneChoice(DEFAULT_OFFICIAL_TONE)}
+                className="btn btn-ghost !px-2.5 !py-1.5 !min-h-[36px] !text-[11px]"
+                aria-label="العودة لنغمة افتراضية"
+              >
+                <X size={13} />
+                افتراضي
+              </button>
+            ) : null}
+          </div>
+        </section>
 
         {ordersError && stale ? (
           <div className="mb-4 rounded-xl px-3.5 py-2.5 text-[11px] leading-relaxed bg-[#f59e0b]/10 border border-[#f59e0b]/30 text-[#ffb547]">
