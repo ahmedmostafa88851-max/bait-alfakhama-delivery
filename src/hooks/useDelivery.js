@@ -111,9 +111,34 @@ function saveCredsLocal(id, { username, pin }) {
   }
 }
 
-function getNextActiveCourier(couriers) {
+function orderTimestampMs(o) {
+  if (!o) return 0
+  const candidates = [o.createdAt, o.created_at, o.assignedAt, o.assigned_at, o.updatedAt, o.updated_at]
+  for (const val of candidates) {
+    if (!val) continue
+    const t = new Date(val).getTime()
+    if (Number.isFinite(t) && t > 0) return t
+  }
+  return 0
+}
+
+function getNextActiveCourier(couriers, orders = []) {
   const activeList = (couriers || []).filter((c) => c && c.id && c.active !== false)
   if (!activeList.length) return null
+
+  const activeOrderCounts = new Map()
+  for (const c of activeList) activeOrderCounts.set(String(c.id), 0)
+  for (const o of orders || []) {
+    if (!o || o.status === 'delivered') continue
+    const cid = String(o.courierId || o.courier_id || '')
+    if (cid && activeOrderCounts.has(cid)) {
+      activeOrderCounts.set(cid, activeOrderCounts.get(cid) + 1)
+    }
+  }
+
+  const freeCouriers = activeList.filter((c) => (activeOrderCounts.get(String(c.id)) || 0) === 0)
+  const pool = freeCouriers.length ? freeCouriers : activeList
+
   let idx = 0
   try {
     const raw = Number(localStorage.getItem(RR_INDEX_KEY) || '0')
@@ -121,9 +146,9 @@ function getNextActiveCourier(couriers) {
   } catch {
     /* ignore */
   }
-  const chosen = activeList[idx % activeList.length]
+  const chosen = pool[idx % pool.length]
   try {
-    localStorage.setItem(RR_INDEX_KEY, String((idx + 1) % activeList.length))
+    localStorage.setItem(RR_INDEX_KEY, String((idx + 1) % pool.length))
   } catch {
     /* ignore */
   }
@@ -683,7 +708,11 @@ export function useOrders(opts = {}) {
   const live = useCloudCollection(ORDERS, { order: '-createdAt' })
   const couriersLive = useCloudCollection(COURIERS, { order: 'createdAt' })
   const tick = useOptimisticTick()
-  const data = useMemo(() => mergeOptimistic(live.data), [live.data, tick])
+
+  const data = useMemo(() => {
+    const merged = mergeOptimistic(live.data)
+    return [...merged].sort((a, b) => orderTimestampMs(b) - orderTimestampMs(a))
+  }, [live.data, tick])
 
   useEffect(() => {
     if (!autoAssign || live.loading || couriersLive.loading) return
@@ -694,13 +723,13 @@ export function useOrders(opts = {}) {
       if (!o || !o.id) return false
       const st = o.status || 'assigned'
       const hasCourier = !!(o.courierId || o.courier_id)
-      return st === 'assigned' && !hasCourier && !autoAssignedOrderIds.has(String(o.id))
+      return st !== 'delivered' && !hasCourier && !autoAssignedOrderIds.has(String(o.id))
     })
 
     if (!unassigned.length) return
 
     for (const ord of unassigned) {
-      const chosen = getNextActiveCourier(activeCouriers)
+      const chosen = getNextActiveCourier(activeCouriers, data)
       if (!chosen) break
       autoAssignedOrderIds.add(String(ord.id))
       assignOrderToCourier(ord, chosen).catch(() => {
@@ -744,7 +773,7 @@ export async function createOrder({ courier, couriers, customer, phone, area, pa
   const now = new Date()
   const id = `ord-${now.getTime()}-${Math.random().toString(36).slice(2, 7)}`
   const chosenCourier =
-    courier && courier.id ? courier : getNextActiveCourier(couriers || [])
+    courier && courier.id ? courier : getNextActiveCourier(couriers || [], orders || [])
 
   const row = {
     code: nextOrderCode(orders),
