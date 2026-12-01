@@ -27,7 +27,7 @@ import {
   previewToneNow,
 } from './hooks/useDelivery'
 
-const ADMIN_PIN = '1234'
+const ADMIN_PIN = '88850'
 const CREDS_STORAGE_KEY = 'siraj.courier.creds.v1'
 
 const FALLBACK_COURIER_ACCOUNTS = [
