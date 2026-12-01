@@ -28,6 +28,7 @@ import {
 } from './hooks/useDelivery'
 
 const ADMIN_PIN = '1234'
+const CREDS_STORAGE_KEY = 'siraj.courier.creds.v1'
 
 const FALLBACK_COURIER_ACCOUNTS = [
   {
@@ -63,18 +64,59 @@ const normalizeDigits = (val) =>
   String(val ?? '')
     .trim()
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵٦۷٨٩'.indexOf(d)))
+
+function readSavedCredsMap() {
+  try {
+    const raw = window.localStorage.getItem(CREDS_STORAGE_KEY)
+    return raw ? JSON.parse(raw) || {} : {}
+  } catch {
+    return {}
+  }
+}
 
 function buildAllCourierCandidates(couriers = []) {
-  const dynamicList = (Array.isArray(couriers) ? couriers : []).map((c) => ({
-    id: c.id,
-    username: String(c.username || c.user || c.login || '').trim(),
-    name: String(c.name || '').trim(),
-    password: normalizeDigits(c.pin ?? c.password ?? c.pass ?? ''),
-    active: c.active !== false,
-    raw: c,
-  }))
-  return [...dynamicList, ...FALLBACK_COURIER_ACCOUNTS.map((f) => ({ ...f, active: true }))]
+  const credsMap = readSavedCredsMap()
+  const candidates = []
+
+  // 1) مناديب النظام (Supabase / الكاش) + دمج بيانات الدخول المحفوظة محلياً
+  for (const c of Array.isArray(couriers) ? couriers : []) {
+    if (!c) continue
+    const saved = credsMap[String(c.id)] || {}
+    const username = String(saved.username || c.username || c.user || c.login || '').trim()
+    const password = normalizeDigits(saved.pin ?? c.pin ?? c.password ?? c.pass ?? '')
+    candidates.push({
+      id: c.id,
+      username,
+      name: String(c.name || '').trim(),
+      password,
+      active: c.active !== false,
+      raw: { ...c, username: username || c.username, pin: password || c.pin },
+    })
+  }
+
+  // 2) أي حسابات محفوظة في siraj.courier.creds.v1 حتى لو لم تظهر في couriers بعد
+  for (const [id, cred] of Object.entries(credsMap)) {
+    if (!cred || (!cred.username && !cred.pin)) continue
+    const alreadyIn = candidates.some((item) => String(item.id) === String(id))
+    if (!alreadyIn) {
+      candidates.push({
+        id,
+        username: String(cred.username || '').trim(),
+        name: String(cred.username || id).trim(),
+        password: normalizeDigits(cred.pin || ''),
+        active: true,
+        raw: { id, name: String(cred.username || id).trim(), username: cred.username, pin: cred.pin },
+      })
+    }
+  }
+
+  // 3) حسابات احتياطية ثابتة
+  for (const f of FALLBACK_COURIER_ACCOUNTS) {
+    candidates.push({ ...f, active: true, raw: f })
+  }
+
+  return candidates
 }
 
 function matchCourierCredentials(inputUser, inputPass, couriers = []) {
@@ -176,7 +218,7 @@ function CourierLoginScreen({ couriers, onLoginSuccess, onBackToAdmin }) {
     } catch {
       /* ignore */
     }
-    onLoginSuccess(matchedAccount)
+    onLoginSuccess(matchedAccount.raw || matchedAccount)
   }
 
   return (
