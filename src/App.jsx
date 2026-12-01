@@ -11,6 +11,8 @@ import {
   Volume2,
   X,
   Lock,
+  KeyRound,
+  UserCheck,
 } from 'lucide-react'
 import AdminPage from './pages/AdminPage'
 import CourierPage from './pages/CourierPage'
@@ -24,10 +26,26 @@ import {
   previewToneNow,
 } from './hooks/useDelivery'
 
-// غيّر رمز دخول الإدارة والفريق من هنا وقت ما تحب
 const ADMIN_PIN = '1234'
+
+const COURIER_ACCOUNTS = [
+  {
+    id: 'courier-1',
+    username: 'mandob1',
+    password: '111',
+    name: 'مندوب 1',
+  },
+  {
+    id: 'courier-2',
+    username: 'mandob2',
+    password: '222',
+    name: 'مندوب 2',
+  },
+]
+
 const ROLE_STORAGE_KEY = 'siraj_portal_role'
 const ADMIN_UNLOCK_KEY = 'siraj_admin_unlocked'
+const COURIER_SESSION_KEY = 'siraj_courier_session'
 
 if (typeof document !== 'undefined') {
   document.documentElement.lang = 'ar'
@@ -43,13 +61,13 @@ try {
 function getInitialRole() {
   try {
     const hash = window.location.hash || ''
-    if (hash.includes('role=courier') || hash.includes('/courier')) {
-      window.localStorage.setItem(ROLE_STORAGE_KEY, 'courier')
-      return 'courier'
-    }
     if (hash.includes('role=admin')) {
       window.localStorage.setItem(ROLE_STORAGE_KEY, 'admin')
       return 'admin'
+    }
+    if (hash.includes('role=courier')) {
+      window.localStorage.setItem(ROLE_STORAGE_KEY, 'courier')
+      return 'courier'
     }
     const saved = window.localStorage.getItem(ROLE_STORAGE_KEY)
     if (saved === 'courier' || saved === 'admin') return saved
@@ -57,6 +75,23 @@ function getInitialRole() {
     /* ignore */
   }
   return 'admin'
+}
+
+function getSavedCourierSession() {
+  try {
+    const raw = window.sessionStorage.getItem(COURIER_SESSION_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed?.username) return null
+    const match = COURIER_ACCOUNTS.find(
+      (acc) =>
+        acc.username.toLowerCase() === String(parsed.username).toLowerCase() &&
+        acc.password === parsed.password
+    )
+    return match || null
+  } catch {
+    return null
+  }
 }
 
 function Brand({ block = false }) {
@@ -75,6 +110,97 @@ function Brand({ block = false }) {
         <div className="font-display text-lg font-bold text-[#f4f1e8] leading-tight">سِراج</div>
         <div className="text-[10px] text-[#d4af37]/75 tracking-wide">بيت الفخامة • تبوك</div>
       </div>
+    </div>
+  )
+}
+
+function CourierLoginScreen({ onLoginSuccess, onBackToAdmin }) {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+
+  const handleSubmit = (e) => {
+    e.preventDefault()
+    const cleanUser = username.trim().toLowerCase()
+    const cleanPass = password.trim()
+
+    const matchedAccount = COURIER_ACCOUNTS.find(
+      (acc) => acc.username.toLowerCase() === cleanUser && acc.password === cleanPass
+    )
+
+    if (!matchedAccount) {
+      setError('اسم المستخدم أو كلمة المرور غير صحيحة')
+      return
+    }
+
+    setError('')
+    try {
+      window.sessionStorage.setItem(
+        COURIER_SESSION_KEY,
+        JSON.stringify({
+          username: matchedAccount.username,
+          password: matchedAccount.password,
+        })
+      )
+    } catch {
+      /* ignore */
+    }
+    onLoginSuccess(matchedAccount)
+  }
+
+  return (
+    <div className="h-full flex items-center justify-center p-4">
+      <form
+        onSubmit={handleSubmit}
+        className="w-full max-w-sm rounded-2xl border border-[#d4af37]/30 bg-[#12110e]/95 p-6 shadow-2xl text-right space-y-4"
+      >
+        <div className="flex items-center gap-3">
+          <span className="w-10 h-10 rounded-xl bg-[#d4af37]/15 border border-[#d4af37]/35 grid place-items-center text-[#e6cd7a]">
+            <KeyRound size={18} />
+          </span>
+          <div>
+            <h2 className="text-base font-bold text-[#f4f1e8]">تسجيل دخول المندوب</h2>
+            <p className="text-xs text-[#ece9e2]/60">أدخل الحساب المخصص لك من الإدارة</p>
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          <input
+            type="text"
+            autoComplete="username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="اسم المستخدم (Username)"
+            className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-[#f4f1e8] outline-none focus:border-[#d4af37]"
+          />
+
+          <input
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="كلمة المرور (Password)"
+            className="w-full rounded-xl border border-white/15 bg-black/40 px-3.5 py-2.5 text-sm text-[#f4f1e8] outline-none focus:border-[#d4af37]"
+          />
+        </div>
+
+        {error && <p className="text-xs text-[#ff9b9b] font-semibold">{error}</p>}
+
+        <button
+          type="submit"
+          className="w-full rounded-xl bg-[#d4af37] py-2.5 text-sm font-bold text-[#17140a] hover:opacity-95 transition"
+        >
+          دخول المندوب
+        </button>
+
+        <button
+          type="button"
+          onClick={onBackToAdmin}
+          className="w-full rounded-xl border border-white/10 py-2 text-xs text-[#ece9e2]/75 hover:bg-white/5 transition"
+        >
+          العودة إلى دخول الإدارة
+        </button>
+      </form>
     </div>
   )
 }
@@ -137,7 +263,7 @@ function AdminLockScreen({ onUnlock, onSwitchToCourier }) {
           onClick={onSwitchToCourier}
           className="w-full rounded-xl border border-white/10 py-2 text-xs text-[#ece9e2]/75 hover:bg-white/5 transition"
         >
-          الانتقال إلى شاشة المندوب فقط
+          الانتقال إلى دخول المندوب
         </button>
       </form>
     </div>
@@ -226,6 +352,7 @@ function Shell({ onResetSession }) {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [role, setRole] = useState(getInitialRole)
+  const [courierAccount, setCourierAccount] = useState(getSavedCourierSession)
   const [adminUnlocked, setAdminUnlocked] = useState(() => {
     try {
       return window.sessionStorage.getItem(ADMIN_UNLOCK_KEY) === '1'
@@ -238,23 +365,40 @@ function Shell({ onResetSession }) {
   const { tone } = useOfficialTone()
   const [soundUnlocked, setSoundUnlocked] = useState(false)
 
-  useEffect(() => {
-    if (role === 'courier' && pathname !== '/courier') {
-      navigate('/courier', { replace: true })
+  const handleSwitchToAdmin = useCallback(() => {
+    try {
+      window.localStorage.setItem(ROLE_STORAGE_KEY, 'admin')
+      window.sessionStorage.removeItem(COURIER_SESSION_KEY)
+    } catch {
+      /* ignore */
     }
-  }, [role, pathname, navigate])
+    setCourierAccount(null)
+    setRole('admin')
+    navigate('/', { replace: true })
+  }, [navigate])
 
   const handleSwitchToCourier = useCallback(() => {
     try {
       window.localStorage.setItem(ROLE_STORAGE_KEY, 'courier')
       window.sessionStorage.removeItem(ADMIN_UNLOCK_KEY)
+      window.sessionStorage.removeItem(COURIER_SESSION_KEY)
     } catch {
       /* ignore */
     }
     setAdminUnlocked(false)
+    setCourierAccount(null)
     setRole('courier')
     navigate('/courier', { replace: true })
   }, [navigate])
+
+  const handleLogoutCourier = useCallback(() => {
+    try {
+      window.sessionStorage.removeItem(COURIER_SESSION_KEY)
+    } catch {
+      /* ignore */
+    }
+    setCourierAccount(null)
+  }, [])
 
   const handleUnlockSound = useCallback(() => {
     unlockAdminAlert(tone)
@@ -287,6 +431,7 @@ function Shell({ onResetSession }) {
   })
 
   const requiresAdminPin = role !== 'courier' && !adminUnlocked
+  const requiresCourierLogin = role === 'courier' && !courierAccount
 
   return (
     <div
@@ -371,15 +516,41 @@ function Shell({ onResetSession }) {
             <Radio size={13} className="animate-pulse" />
             مزامنة لحظية مُتصلة
           </div>
+          {role === 'courier' && courierAccount && (
+            <div className="mt-2 flex items-center gap-1.5 text-[11px] text-[#e6cd7a]">
+              <UserCheck size={13} />
+              <span>{courierAccount.name}</span>
+            </div>
+          )}
           <p className="text-[10px] text-[#ece9e2]/35 mt-1 leading-relaxed">
             {role === 'courier'
-              ? 'وضع شاشة المندوب فقط.'
+              ? 'دخول المندوب مقيد بحسابه المعتمد فقط.'
               : 'لوحة الإدارة وصفحة الفريق وشاشة المندوب على نفس مصدر البيانات المباشر.'}
           </p>
+          {role === 'courier' && (
+            <button
+              type="button"
+              onClick={handleSwitchToAdmin}
+              className="mt-2.5 flex items-center gap-2 text-[11px] text-[#e6cd7a] hover:opacity-85 transition"
+            >
+              <Lock size={13} />
+              الدخول إلى الإدارة
+            </button>
+          )}
+          {role === 'courier' && courierAccount && (
+            <button
+              type="button"
+              onClick={handleLogoutCourier}
+              className="mt-2 flex items-center gap-2 text-[11px] text-[#ece9e2]/60 hover:text-[#ff9b9b] transition"
+            >
+              <LogOut size={13} />
+              تسجيل خروج المندوب
+            </button>
+          )}
           <button
             type="button"
             onClick={onResetSession}
-            className="mt-3 flex items-center gap-2 text-[11px] text-[#ece9e2]/45 hover:text-[#ff9b9b] transition"
+            className="mt-2 flex items-center gap-2 text-[11px] text-[#ece9e2]/45 hover:text-[#ff9b9b] transition"
           >
             <LogOut size={13} />
             تحديث الجلسة
@@ -393,10 +564,15 @@ function Shell({ onResetSession }) {
             onUnlock={() => setAdminUnlocked(true)}
             onSwitchToCourier={handleSwitchToCourier}
           />
+        ) : requiresCourierLogin ? (
+          <CourierLoginScreen
+            onLoginSuccess={(acc) => setCourierAccount(acc)}
+            onBackToAdmin={handleSwitchToAdmin}
+          />
         ) : role === 'courier' ? (
           <Routes>
-            <Route path="/courier" element={<CourierPage />} />
-            <Route path="*" element={<CourierPage />} />
+            <Route path="/courier" element={<CourierPage courierAccount={courierAccount} />} />
+            <Route path="*" element={<CourierPage courierAccount={courierAccount} />} />
           </Routes>
         ) : (
           <Routes>
