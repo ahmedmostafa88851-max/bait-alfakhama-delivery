@@ -5,7 +5,6 @@ import {
   BellRing,
   Bike,
   Plus,
-  UserPlus,
   Phone,
   MapPin,
   CheckCircle2,
@@ -14,20 +13,18 @@ import {
   ChefHat,
   Navigation,
   Truck,
-  RotateCcw,
   Package,
   User,
-  Pencil,
   Volume2,
   Music,
   LocateFixed,
+  ShieldCheck,
 } from 'lucide-react'
 import {
   useCouriers,
   useOrders,
   createOrder,
   advanceOrder,
-  clearOrders,
   isDeliveredToday,
   isCash,
   paymentLabel,
@@ -40,8 +37,7 @@ import {
   supabaseErrorText,
   publishLocation,
 } from '../hooks/useDelivery'
-import { Money, StatusBadge, Stat, SectionHeading, Timeline, ConfirmDialog } from '../components/ui'
-import CourierEditor from '../components/CourierEditor'
+import { Money, StatusBadge, Stat, SectionHeading, Timeline } from '../components/ui'
 import ScreenSwitch from '../components/ScreenSwitch'
 
 const COURIER_KEY = 'siraj.courier'
@@ -57,14 +53,17 @@ const TEST_ITEMS = [
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)]
 const latinDigits = (v) => String(v || '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
 
-export default function CourierPage() {
+export default function CourierPage({ courierAccount = null }) {
   const { data: couriers } = useCouriers()
   const { data: orders, loading, stale } = useOrders()
   const { tone: officialTone } = useOfficialTone()
 
+  const isLockedToAccount = !!courierAccount
+
   const [bellOn, setBellOn] = useState(() => readBellPrefs().enabled)
   const [muted, setMuted] = useState(() => readBellPrefs().muted)
   const [courierId, setCourierId] = useState(() => {
+    if (courierAccount?.id) return courierAccount.id
     try {
       return localStorage.getItem(COURIER_KEY) || ''
     } catch {
@@ -74,18 +73,24 @@ export default function CourierPage() {
   const [notice, setNotice] = useState(null)
   const [busyId, setBusyId] = useState(null)
   const [silenced, setSilenced] = useState(() => new Set())
-  const [editorCourier, setEditorCourier] = useState(null)
-  const [confirmReset, setConfirmReset] = useState(false)
-  const [resetting, setResetting] = useState(false)
   const [sendingNow, setSendingNow] = useState(false)
 
   useEffect(() => {
+    if (courierAccount?.id) {
+      setCourierId(courierAccount.id)
+      try {
+        localStorage.setItem(COURIER_KEY, courierAccount.id)
+      } catch {
+        /* ignore */
+      }
+      return
+    }
     if (!couriers.length) return
     const exists = couriers.some((c) => c.id === courierId)
     if (!courierId || !exists) {
       setCourierId(couriers[0].id)
     }
-  }, [couriers, courierId])
+  }, [couriers, courierId, courierAccount])
 
   useEffect(() => {
     try {
@@ -101,13 +106,28 @@ export default function CourierPage() {
     return () => clearTimeout(t)
   }, [notice])
 
-  const courier = useMemo(
-    () => couriers.find((c) => c.id === courierId) || couriers[0] || null,
-    [couriers, courierId],
-  )
+  const courier = useMemo(() => {
+    if (courierAccount) {
+      const fromList = couriers.find(
+        (c) =>
+          c.id === courierAccount.id ||
+          (courierAccount.username &&
+            String(c.username || '').toLowerCase() === String(courierAccount.username).toLowerCase()) ||
+          (courierAccount.name && c.name === courierAccount.name)
+      )
+      return fromList || courierAccount
+    }
+    return couriers.find((c) => c.id === courierId) || couriers[0] || null
+  }, [couriers, courierId, courierAccount])
 
   const mine = useMemo(
-    () => orders.filter((o) => courier && o.courierId === courier.id),
+    () =>
+      orders.filter((o) => {
+        if (!courier) return false
+        if (courier.id && o.courierId === courier.id) return true
+        if (courier.name && o.courierName && o.courierName === courier.name) return true
+        return false
+      }),
     [orders, courier],
   )
   const active = mine.filter((o) => o.status !== 'delivered')
@@ -135,7 +155,7 @@ export default function CourierPage() {
     active[0] ||
     null
   const tracksNow = !!courier && !!trackingOrder
-  const courierIdForTrack = courier ? courier.id : ''
+  const courierIdForTrack = courier ? courier.id || courier.name || '' : ''
   const trackingOrderId = trackingOrder ? trackingOrder.id : ''
 
   useEffect(() => {
@@ -236,7 +256,7 @@ export default function CourierPage() {
             return
           }
           if (res && res.error) setGpsNote(`تعذّر حفظ الموقع: ${res.error}`)
-          else if (res && res.reason === 'no-courier') setGpsNote('اختر مندوباً أولاً.')
+          else if (res && res.reason === 'no-courier') setGpsNote('تعذّر تحديد حساب المندوب.')
         })
         .catch(() => {
           /* ignore */
@@ -278,7 +298,7 @@ export default function CourierPage() {
 
   async function sendLocationNow() {
     if (!courier) {
-      return setNotice({ type: 'error', text: 'اختر مندوباً أولاً.' })
+      return setNotice({ type: 'error', text: 'تعذّر تحديد حساب المندوب.' })
     }
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
       return setNotice({ type: 'error', text: 'الموقع غير مدعوم على هذا الجهاز.' })
@@ -374,7 +394,7 @@ export default function CourierPage() {
   }
 
   async function sendTestOrder() {
-    if (!courier) return setNotice({ type: 'error', text: 'أضف مندوباً أولاً.' })
+    if (!courier) return setNotice({ type: 'error', text: 'تعذّر تحديد حساب المندوب.' })
     try {
       const row = await createOrder({
         courier,
@@ -398,25 +418,6 @@ export default function CourierPage() {
     }
   }
 
-  async function doReset() {
-    setResetting(true)
-    try {
-      const res = await clearOrders()
-      setNotice({
-        type: res.failed > 0 ? 'error' : 'ok',
-        text:
-          res.failed > 0
-            ? `تم حذف ${res.removed} طلب، وتعذّر حذف ${res.failed} طلب (تحتاج صلاحية مشرف).`
-            : `تم حذف ${res.removed} طلب من بيانات التجربة.`,
-      })
-      setConfirmReset(false)
-    } catch {
-      setNotice({ type: 'error', text: 'تعذّر إعادة الضبط بالكامل.' })
-    } finally {
-      setResetting(false)
-    }
-  }
-
   return (
     <div className="h-full overflow-y-auto pb-28 md:pb-10">
       <header className="sticky top-0 z-20 border-b border-white/8 bg-[#0b0b0e]/93 backdrop-blur-xl pt-[env(safe-area-inset-top,0px)]">
@@ -427,17 +428,21 @@ export default function CourierPage() {
                 مطاعم ومطابخ بيت الفخامة — شاشة المندوب
               </h1>
               <p className="text-[10.5px] md:text-xs text-[#ece9e2]/45 mt-0.5">
-                تبوك • متابعة الطلبات والجرس والعهدة اليومية
+                تبوك • متابعة طلباتك الخاصة والجرس والعهدة اليومية
               </p>
             </div>
-            <div className="hidden md:block shrink-0">
-              <ScreenSwitch />
-            </div>
+            {!isLockedToAccount ? (
+              <div className="hidden md:block shrink-0">
+                <ScreenSwitch />
+              </div>
+            ) : null}
           </div>
 
-          <div className="md:hidden mb-2.5">
-            <ScreenSwitch full />
-          </div>
+          {!isLockedToAccount ? (
+            <div className="md:hidden mb-2.5">
+              <ScreenSwitch full />
+            </div>
+          ) : null}
 
           <div className="flex items-center gap-2 flex-wrap mb-2.5">
             <span
@@ -462,36 +467,38 @@ export default function CourierPage() {
             ) : null}
           </div>
 
-          <div className="flex items-center gap-1.5 mb-2">
-            <select
-              className="field !min-h-[42px] !py-1.5 !text-[13px] flex-1 min-w-0 font-semibold"
-              value={courier ? courier.id : ''}
-              onChange={(e) => setCourierId(e.target.value)}
-              aria-label="اختيار المندوب"
-            >
-              {couriers.length === 0 ? <option value="">لا يوجد مناديب</option> : null}
-              {couriers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={() => courier && setEditorCourier(courier)}
-              disabled={!courier}
-              className="btn btn-ghost !px-3 !min-h-[42px] !py-1.5 shrink-0"
-              aria-label="تعديل بيانات المندوب"
-            >
-              <Pencil size={15} />
-            </button>
-            <button
-              onClick={() => setEditorCourier({})}
-              className="btn btn-ghost !px-3 !min-h-[42px] !py-1.5 shrink-0"
-              aria-label="إضافة مندوب جديد"
-            >
-              <UserPlus size={16} />
-            </button>
-          </div>
+          {isLockedToAccount ? (
+            <div className="flex items-center justify-between gap-2 mb-2 rounded-xl bg-white/4 border border-white/10 px-3 py-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <ShieldCheck size={16} className="text-[#4ade80] shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-[10px] text-[#ece9e2]/45 leading-none mb-0.5">حساب المندوب النشط</div>
+                  <div className="text-[13px] font-bold text-[#f4f1e8] truncate">
+                    {courier ? courier.name : 'مندوب'}
+                  </div>
+                </div>
+              </div>
+              <span className="text-[10.5px] font-semibold text-[#e6cd7a] bg-[#d4af37]/12 border border-[#d4af37]/25 rounded-lg px-2.5 py-1 shrink-0">
+                طلباتك فقط
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 mb-2">
+              <select
+                className="field !min-h-[42px] !py-1.5 !text-[13px] flex-1 min-w-0 font-semibold"
+                value={courier ? courier.id : ''}
+                onChange={(e) => setCourierId(e.target.value)}
+                aria-label="اختيار المندوب"
+              >
+                {couriers.length === 0 ? <option value="">لا يوجد مناديب</option> : null}
+                {couriers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="grid grid-cols-3 gap-1.5">
             <button
@@ -658,17 +665,8 @@ export default function CourierPage() {
         <section className="mb-5">
           <SectionHeading
             title="الطلبات النشطة والحالية"
-            subtitle={courier ? `المندوب: ${courier.name}` : 'اختر مندوباً من الأعلى'}
+            subtitle={courier ? `المندوب: ${courier.name}` : 'حساب المندوب'}
             icon={Truck}
-            action={
-              <button
-                onClick={() => setConfirmReset(true)}
-                className="btn btn-ghost !px-2.5 !py-1.5 !min-h-0 !text-[11px]"
-              >
-                <RotateCcw size={12} />
-                إعادة ضبط
-              </button>
-            }
           />
           {loading ? (
             <div className="card p-8 text-center text-xs text-[#ece9e2]/40">جارٍ تحميل الطلبات…</div>
@@ -677,7 +675,7 @@ export default function CourierPage() {
               <Bike size={28} className="text-[#d4af37]/45 mx-auto mb-3" />
               <p className="text-sm font-semibold text-[#ece9e2]/70">لا توجد طلبات نشطة الآن</p>
               <p className="text-[11px] text-[#ece9e2]/40 mt-1">
-                ستظهر الطلبات هنا لحظة إسنادها من لوحة الإدارة.
+                ستظهر الطلبات الخاصة بك هنا لحظة إسنادها من لوحة الإدارة.
               </p>
             </div>
           ) : (
@@ -735,24 +733,6 @@ export default function CourierPage() {
           )}
         </section>
       </div>
-
-      <CourierEditor
-        open={editorCourier !== null}
-        onClose={() => setEditorCourier(null)}
-        courier={editorCourier && editorCourier.id ? editorCourier : null}
-        onSaved={(text) => setNotice({ type: 'ok', text })}
-        onError={(text) => setNotice({ type: 'error', text })}
-      />
-
-      <ConfirmDialog
-        open={confirmReset}
-        onClose={() => setConfirmReset(false)}
-        onConfirm={doReset}
-        busy={resetting}
-        title="إعادة ضبط بيانات التجربة"
-        message="سيتم حذف جميع الطلبات من قاعدة البيانات المشتركة (تظهر محذوفة في لوحة الإدارة أيضاً)."
-        confirmLabel="حذف جميع الطلبات"
-      />
     </div>
   )
 }
